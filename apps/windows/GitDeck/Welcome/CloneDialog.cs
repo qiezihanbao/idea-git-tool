@@ -12,12 +12,14 @@ public sealed class CloneDialog
 
     private readonly Window _owner;
     private readonly ContentDialog _dialog;
+    private readonly ComboBox _vcs = new() { MinWidth = 140 };
     private readonly TextBox _url = new() { PlaceholderText = "https://github.com/user/repo.git", MinWidth = 420 };
     private readonly TextBox _directory = new() { MinWidth = 330 };
     private readonly TextBlock _error = new() { TextWrapping = TextWrapping.Wrap };
 
     /// 用户手动修改过目录后不再随地址自动更新。
     private bool _directoryEdited;
+    private bool _vcsEdited;
     private bool _updating;
 
     public CloneDialog(Window owner)
@@ -27,6 +29,14 @@ public sealed class CloneDialog
         _dialog.PrimaryButtonText = L10n.Tr("clone.confirm");
         _dialog.CloseButtonText = L10n.Tr("common.cancel");
         Themed.Foreground(_error, "ErrorTextBrush");
+
+        _vcs.Items.Add(new ComboBoxItem { Content = "Git", Tag = VcsKind.Git });
+        _vcs.Items.Add(new ComboBoxItem { Content = "Subversion (SVN)", Tag = VcsKind.Svn });
+        _vcs.SelectedIndex = 0;
+        _vcs.SelectionChanged += (_, _) =>
+        {
+            if (!_updating) _vcsEdited = true;
+        };
 
         var browse = new Button { Content = L10n.Tr("clone.browse") };
         browse.Click += async (_, _) => await Browse();
@@ -40,17 +50,20 @@ public sealed class CloneDialog
         var grid = new Grid { RowSpacing = 8, ColumnSpacing = 10 };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        for (var i = 0; i < 3; i++) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Add(grid, Label("clone.url"), 0, 0);
-        Add(grid, _url, 0, 1);
-        Add(grid, Label("clone.directory"), 1, 0);
-        Add(grid, directoryRow, 1, 1);
-        Add(grid, _error, 2, 1);
+        for (var i = 0; i < 4; i++) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Add(grid, new TextBlock { Text = "VCS:", VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right }, 0, 0);
+        Add(grid, _vcs, 0, 1);
+        Add(grid, Label("clone.url"), 1, 0);
+        Add(grid, _url, 1, 1);
+        Add(grid, Label("clone.directory"), 2, 0);
+        Add(grid, directoryRow, 2, 1);
+        Add(grid, _error, 3, 1);
         _dialog.Content = grid;
 
         _directory.Text = DefaultParent;
         _url.TextChanged += (_, _) =>
         {
+            if (!_vcsEdited) AutoDetectVcs(_url.Text.Trim());
             if (!_directoryEdited) UpdateDirectory();
             Revalidate();
         };
@@ -62,7 +75,19 @@ public sealed class CloneDialog
         Revalidate();
     }
 
-    public sealed record Request(string Url, string Directory);
+    public sealed record Request(string Url, string Directory, VcsKind Kind);
+
+    private VcsKind SelectedVcs => (_vcs.SelectedItem as ComboBoxItem)?.Tag is VcsKind k ? k : VcsKind.Git;
+
+    private void AutoDetectVcs(string url)
+    {
+        var isSvn = url.StartsWith("svn://", StringComparison.OrdinalIgnoreCase)
+            || url.StartsWith("svn+ssh://", StringComparison.OrdinalIgnoreCase)
+            || url.Contains("/svn/", StringComparison.OrdinalIgnoreCase);
+        _updating = true;
+        _vcs.SelectedIndex = isSvn ? 1 : 0;
+        _updating = false;
+    }
 
     private static string DefaultParent =>
         Settings.GetString(ParentKey) ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -74,7 +99,7 @@ public sealed class CloneDialog
         if (await _dialog.ShowAsync() != ContentDialogResult.Primary) return null;
         var directory = Path.GetFullPath(Environment.ExpandEnvironmentVariables(_directory.Text.Trim()));
         if (Path.GetDirectoryName(directory) is { } parent) Settings.Set(ParentKey, parent);
-        return new Request(_url.Text.Trim(), directory);
+        return new Request(_url.Text.Trim(), directory, SelectedVcs);
     }
 
     /// 克隆进度（不确定进度的转圈 + 仓库地址），没有按钮，克隆结束后由调用方关闭。

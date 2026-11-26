@@ -390,7 +390,11 @@ public sealed class LogView : Grid
         {
             if (!combined)
             {
-                // 单仓库走流式 LogSession：翻页时直接增量读取，不再重算已加载的提交图。
+                if (repositories[0].Kind() == VcsKind.Svn)
+                {
+                    return (Session: (LogSession?)null, Pages: new List<(int Index, LogPage Page)> { (0, repositories[0].Log(filter)) });
+                }
+                // 单仓库 Git 走流式 LogSession：翻页时直接增量读取，不再重算已加载的提交图。
                 var streamFilter = filter with { MaxCount = 0 };
                 var session = repositories[0].OpenLog(streamFilter);
                 var page = session.NextPage(PageSize);

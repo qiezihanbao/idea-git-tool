@@ -130,6 +130,14 @@ public static partial class L10n
         CoreException.AiCliNotFound e => Tr("ai.error.cliNotFound", e.name),
         CoreException.AiCliFailed e => Tr("ai.error.cliFailed", e.message),
         CoreException.AiCancelled => Tr("ai.error.cancelled"),
+        CoreException.Unsupported e => Tr("error.unsupported", e.operation),
+        CoreException.SvnNotFound => Tr("error.svnNotFound"),
+        CoreException.SvnTooOld e => Tr("error.svnTooOld", e.found, e.required),
+        CoreException.SvnWorkingCopyLocked e => Tr("error.svnLocked", e.detail),
+        CoreException.SvnOutOfDate e => Tr("error.svnOutOfDate", e.detail),
+        CoreException.SvnConflict e => Tr("error.svnConflict", e.detail),
+        CoreException.SvnAuthRequired e => Tr("error.svnAuthRequired", e.detail),
+        CoreException.SvnCertificate e => Tr("error.svnCertificate", e.detail),
         _ => error.Message,
     };
 

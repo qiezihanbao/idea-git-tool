@@ -6,7 +6,76 @@ use crate::git::branches::{self, BranchRef};
 use crate::git::runner::GitExecutable;
 use crate::git::status::{self, RepoStatus, RepositoryState};
 use crate::stash::StashEntry;
+use crate::svn::{SvnBackend, SvnExecutable, SvnProperty, ops::detect_vcs_kind};
 use crate::tags::TagInfo;
+
+/// 仓库的版本控制系统类型。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum VcsKind {
+    Git,
+    Svn,
+}
+
+/// 仓库能力清单：UI 据此显示或隐藏对应菜单与工具窗口，不在 UI 中硬编码 VCS 判断。
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct VcsCapabilities {
+    pub staging_area: bool,
+    pub local_branches: bool,
+    pub stash: bool,
+    pub shelf: bool,
+    pub rebase: bool,
+    pub cherry_pick: bool,
+    pub amend: bool,
+    pub push_pull: bool,
+    pub line_partial_commit: bool,
+    pub file_locking: bool,
+    pub properties: bool,
+    pub externals: bool,
+    pub log_requires_network: bool,
+    pub worktrees: bool,
+    pub submodules: bool,
+}
+
+impl VcsCapabilities {
+    pub fn for_kind(kind: VcsKind) -> Self {
+        match kind {
+            VcsKind::Git => Self {
+                staging_area: true,
+                local_branches: true,
+                stash: true,
+                shelf: true,
+                rebase: true,
+                cherry_pick: true,
+                amend: true,
+                push_pull: true,
+                line_partial_commit: true,
+                file_locking: false,
+                properties: false,
+                externals: false,
+                log_requires_network: false,
+                worktrees: true,
+                submodules: true,
+            },
+            VcsKind::Svn => Self {
+                staging_area: false,
+                local_branches: false,
+                stash: false,
+                shelf: true,
+                rebase: false,
+                cherry_pick: false,
+                amend: false,
+                push_pull: false,
+                line_partial_commit: true,
+                file_locking: true,
+                properties: true,
+                externals: true,
+                log_requires_network: true,
+                worktrees: false,
+                submodules: false,
+            },
+        }
+    }
+}
 
 /// 仓库刷新范围：根据文件系统变更类型分级刷新，避免工作区改一个文件就重查全部分支/标签/储藏。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -93,22 +162,56 @@ pub fn git_candidates() -> Vec<GitInfo> {
         .collect()
 }
 
-/// 一个已打开的工作区仓库。方法均为阻塞调用，UI 侧应在后台线程调用。
+/// 一个已打开的工作区仓库（支持 Git 与 SVN）。方法均为阻塞调用，UI 侧应在后台线程调用。
 #[derive(Debug, uniffi::Object)]
 pub struct Repository {
+    pub(crate) kind: VcsKind,
     pub(crate) git: GitExecutable,
+    pub(crate) svn: Option<SvnBackend>,
     pub(crate) root: PathBuf,
-    /// 当前工作树的 git 目录（链接工作树时为 `.git/worktrees/<name>`）。
+    /// 当前工作树的 git 目录（链接工作树时为 `.git/worktrees/<name>`；SVN 仓库为空）。
     pub(crate) git_dir: PathBuf,
 }
 
 #[uniffi::export]
 impl Repository {
-    /// 打开 `path` 所在的仓库；`path` 可以是仓库内任意子目录。
+    /// 打开 `path` 所在的仓库（自动检测最近的 `.git` 或 `.svn`）；`path` 可以是仓库内任意子目录。
     #[uniffi::constructor]
     pub fn open(path: String) -> std::result::Result<Arc<Self>, CoreError> {
-        let git = GitExecutable::locate(None)?;
-        Self::open_with(git, Path::new(&path)).map(Arc::new)
+        let p = Path::new(&path);
+        if !p.is_dir() {
+            return Err(CoreError::NotARepository { path });
+        }
+        match detect_vcs_kind(p) {
+            Some(VcsKind::Svn) => {
+                let svn = SvnExecutable::locate(None)?;
+                let backend = SvnBackend::open(svn, p)?;
+                Ok(Arc::new(Self::from_svn(backend)))
+            }
+            Some(VcsKind::Git) => {
+                let git = GitExecutable::locate(None)?;
+                Self::open_with(git, p).map(Arc::new)
+            }
+            None => {
+                // 兜底：尝试用 git 打开（例如 GIT_DIR 环境变量或自定义布局）。
+                if let Ok(git) = GitExecutable::locate(None)
+                    && let Ok(repo) = Self::open_with(git, p)
+                {
+                    return Ok(Arc::new(repo));
+                }
+                Err(CoreError::NotARepository { path })
+            }
+        }
+    }
+
+    /// 仓库的版本控制系统类型（Git / SVN）。
+    pub fn kind(&self) -> VcsKind {
+        self.kind
+    }
+
+    /// 当前仓库支持的功能能力清单（供 UI 能力驱动显隐）。
+    pub fn capabilities(&self) -> VcsCapabilities {
+        VcsCapabilities::for_kind(self.kind)
     }
 
     /// 在 `path` 初始化新仓库并打开。
@@ -127,6 +230,9 @@ impl Repository {
     }
 
     pub fn status(&self) -> std::result::Result<RepoStatus, CoreError> {
+        if let Some(svn) = &self.svn {
+            return svn.status();
+        }
         let out = self.git.run(&self.root, status::STATUS_ARGS)?;
         let mut status = status::parse_status_v2(&out.stdout)?;
         status.state = self.state();
@@ -134,6 +240,9 @@ impl Repository {
     }
 
     pub fn branches(&self) -> std::result::Result<Vec<BranchRef>, CoreError> {
+        if let Some(svn) = &self.svn {
+            return svn.branches();
+        }
         let out = self.git.run(&self.root, branches::BRANCH_ARGS)?;
         branches::parse_branches(&out.stdout)
     }
@@ -143,6 +252,23 @@ impl Repository {
         &self,
         scope: RefreshScope,
     ) -> std::result::Result<RepoSnapshot, CoreError> {
+        if let Some(svn) = &self.svn {
+            let status = svn.status()?;
+            let (branches, tags) = if scope == RefreshScope::StatusOnly {
+                (None, None)
+            } else {
+                (
+                    Some(svn.branches().unwrap_or_default()),
+                    Some(svn.tags().unwrap_or_default()),
+                )
+            };
+            return Ok(RepoSnapshot {
+                status,
+                branches,
+                tags,
+                stashes: (scope == RefreshScope::All).then(Vec::new),
+            });
+        }
         if scope == RefreshScope::StatusOnly {
             return Ok(RepoSnapshot {
                 status: self.status()?,
@@ -192,7 +318,7 @@ impl Repository {
 
     /// 批量判断相对路径中哪些被 `.gitignore` 忽略（供 FileWatcher 过滤构建产物噪声）。
     pub fn ignored_paths(&self, paths: Vec<String>) -> Vec<String> {
-        if paths.is_empty() {
+        if self.svn.is_some() || paths.is_empty() {
             return Vec::new();
         }
         let mut input = Vec::with_capacity(paths.iter().map(|p| p.len() + 1).sum());
@@ -220,6 +346,101 @@ impl Repository {
             .filter(|s| !s.is_empty())
             .map(|s| String::from_utf8_lossy(s).into_owned())
             .collect()
+    }
+
+    // MARK: - SVN 专属操作（Git 仓库调用返回 CoreError::Unsupported）
+
+    pub fn svn_check_remote_status(&self) -> std::result::Result<RepoStatus, CoreError> {
+        self.require_svn("svn_check_remote_status")?
+            .check_remote_status()
+    }
+
+    pub fn svn_update(&self) -> std::result::Result<String, CoreError> {
+        self.require_svn("svn_update")?.update()
+    }
+
+    pub fn svn_switch(&self, target: String) -> std::result::Result<(), CoreError> {
+        self.require_svn("svn_switch")?.switch(&target)
+    }
+
+    pub fn svn_copy(
+        &self,
+        target_url: String,
+        message: String,
+    ) -> std::result::Result<(), CoreError> {
+        self.require_svn("svn_copy")?
+            .copy_branch_or_tag(&target_url, &message)
+    }
+
+    pub fn svn_merge(&self, source_url: String) -> std::result::Result<(), CoreError> {
+        self.require_svn("svn_merge")?.merge(&source_url)
+    }
+
+    pub fn svn_resolve(&self, path: String, accept: String) -> std::result::Result<(), CoreError> {
+        self.require_svn("svn_resolve")?.resolve(&path, &accept)
+    }
+
+    pub fn svn_lock(
+        &self,
+        paths: Vec<String>,
+        message: Option<String>,
+        steal: bool,
+    ) -> std::result::Result<(), CoreError> {
+        self.require_svn("svn_lock")?
+            .lock(&paths, message.as_deref(), steal)
+    }
+
+    pub fn svn_unlock(
+        &self,
+        paths: Vec<String>,
+        force: bool,
+    ) -> std::result::Result<(), CoreError> {
+        self.require_svn("svn_unlock")?.unlock(&paths, force)
+    }
+
+    pub fn svn_properties(&self, path: String) -> std::result::Result<Vec<SvnProperty>, CoreError> {
+        self.require_svn("svn_properties")?.properties(&path)
+    }
+
+    pub fn svn_set_property(
+        &self,
+        path: String,
+        name: String,
+        value: String,
+    ) -> std::result::Result<(), CoreError> {
+        self.require_svn("svn_set_property")?
+            .set_property(&path, &name, &value)
+    }
+
+    pub fn svn_delete_property(
+        &self,
+        path: String,
+        name: String,
+    ) -> std::result::Result<(), CoreError> {
+        self.require_svn("svn_delete_property")?
+            .delete_property(&path, &name)
+    }
+
+    pub fn svn_changelist_add(
+        &self,
+        name: String,
+        paths: Vec<String>,
+    ) -> std::result::Result<(), CoreError> {
+        self.require_svn("svn_changelist_add")?
+            .changelist_add(&name, &paths)
+    }
+
+    pub fn svn_changelist_remove(&self, paths: Vec<String>) -> std::result::Result<(), CoreError> {
+        self.require_svn("svn_changelist_remove")?
+            .changelist_remove(&paths)
+    }
+
+    pub fn svn_cleanup(&self) -> std::result::Result<(), CoreError> {
+        self.require_svn("svn_cleanup")?.cleanup()
+    }
+
+    pub fn svn_relocate(&self, new_url: String) -> std::result::Result<(), CoreError> {
+        self.require_svn("svn_relocate")?.relocate(&new_url)
     }
 }
 
@@ -282,9 +503,28 @@ impl Repository {
             return Err(not_a_repo());
         };
         Ok(Repository {
+            kind: VcsKind::Git,
             git,
+            svn: None,
             root: PathBuf::from(root),
             git_dir: PathBuf::from(git_dir),
+        })
+    }
+
+    pub(crate) fn from_svn(backend: SvnBackend) -> Self {
+        let root = backend.root.clone();
+        Repository {
+            kind: VcsKind::Svn,
+            git: GitExecutable::placeholder(),
+            svn: Some(backend),
+            root,
+            git_dir: PathBuf::new(),
+        }
+    }
+
+    pub(crate) fn require_svn(&self, operation: &str) -> Result<&SvnBackend> {
+        self.svn.as_ref().ok_or_else(|| CoreError::Unsupported {
+            operation: operation.to_owned(),
         })
     }
 

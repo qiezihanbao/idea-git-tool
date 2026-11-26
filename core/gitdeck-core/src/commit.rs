@@ -46,6 +46,9 @@ pub struct CommitResult {
 #[uniffi::export]
 impl Repository {
     pub fn commit(&self, options: CommitOptions) -> std::result::Result<CommitResult, CoreError> {
+        if let Some(svn) = &self.svn {
+            return svn.commit(&options);
+        }
         if options.message.trim().is_empty() {
             return Err(CoreError::EmptyCommitMessage);
         }

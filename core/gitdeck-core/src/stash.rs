@@ -39,6 +39,9 @@ pub struct UnstashOutcome {
 #[uniffi::export]
 impl Repository {
     pub fn stashes(&self) -> std::result::Result<Vec<StashEntry>, CoreError> {
+        if self.svn.is_some() {
+            return Ok(Vec::new());
+        }
         let out = self.git.run(
             &self.root,
             [

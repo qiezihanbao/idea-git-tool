@@ -16,6 +16,9 @@ impl Repository {
         paths: Vec<String>,
         delete_added: bool,
     ) -> std::result::Result<(), CoreError> {
+        if let Some(svn) = &self.svn {
+            return svn.revert(&paths);
+        }
         let status = self.status()?;
         let selected: Vec<_> = status
             .changes

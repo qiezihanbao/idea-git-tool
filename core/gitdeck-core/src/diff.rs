@@ -397,6 +397,9 @@ impl Repository {
         revision: String,
         path: String,
     ) -> std::result::Result<Option<String>, CoreError> {
+        if let Some(svn) = &self.svn {
+            return Ok(svn.file_at_revision(&revision, &path).ok());
+        }
         if revision.starts_with('-') || revision.contains(':') {
             return Err(CoreError::Parse {
                 detail: format!("invalid revision: {revision:?}"),

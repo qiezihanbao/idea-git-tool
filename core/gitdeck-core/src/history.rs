@@ -240,6 +240,9 @@ impl Repository {
     }
 
     pub fn log(&self, filter: LogFilter) -> std::result::Result<LogPage, CoreError> {
+        if let Some(svn) = &self.svn {
+            return svn.log(&filter);
+        }
         let max_count = if filter.max_count == 0 {
             DEFAULT_MAX_COUNT
         } else {
@@ -292,6 +295,9 @@ impl Repository {
     }
 
     pub fn commit_details(&self, hash: String) -> std::result::Result<CommitDetails, CoreError> {
+        if let Some(svn) = &self.svn {
+            return svn.commit_details(&hash);
+        }
         validate_hash(&hash)?;
         let out = self.git.run(
             &self.root,

@@ -17,6 +17,9 @@ pub struct TagInfo {
 impl Repository {
     /// 所有标签，按版本号从新到旧排序。
     pub fn tags(&self) -> std::result::Result<Vec<TagInfo>, CoreError> {
+        if let Some(svn) = &self.svn {
+            return svn.tags();
+        }
         let out = self.git.run(
             &self.root,
             [

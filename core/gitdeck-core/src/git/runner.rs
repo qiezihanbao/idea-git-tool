@@ -110,6 +110,14 @@ impl GitExecutable {
         self.version
     }
 
+    /// 供非 Git 后端（如 SVN）占位的空句柄；若误调用任何 Git 命令会直接返回 `CoreError::Unsupported`。
+    pub(crate) fn placeholder() -> Self {
+        Self {
+            path: PathBuf::new(),
+            version: MIN_GIT_VERSION,
+        }
+    }
+
     /// 在 `cwd` 下执行 git，非零退出码转换为 [`CoreError::CommandFailed`]。
     pub fn run<I, S>(&self, cwd: &Path, args: I) -> Result<GitOutput>
     where
@@ -227,6 +235,14 @@ impl GitExecutable {
         I: IntoIterator<Item = S>,
         S: AsRef<OsStr>,
     {
+        if self.path.as_os_str().is_empty() {
+            let op = args
+                .into_iter()
+                .next()
+                .map(|a| a.as_ref().to_string_lossy().into_owned())
+                .unwrap_or_else(|| "git".into());
+            return Err(CoreError::Unsupported { operation: op });
+        }
         let args: Vec<_> = args.into_iter().map(|a| a.as_ref().to_owned()).collect();
         let started = SystemTime::now();
         let timer = Instant::now();

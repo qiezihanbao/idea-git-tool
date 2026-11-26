@@ -14,12 +14,18 @@ public sealed class ProjectModel
     public ProjectModel(Repository repository)
     {
         Repository = repository;
+        Kind = repository.Kind();
+        Capabilities = repository.Capabilities();
         RootPath = Path.GetFullPath(repository.Root());
     }
 
     public event Action? Changed;
 
     public Repository Repository { get; }
+
+    public VcsKind Kind { get; }
+
+    public VcsCapabilities Capabilities { get; }
 
     public string RootPath { get; }
 
@@ -61,11 +67,16 @@ public sealed class ProjectModel
     public string CurrentBranchTitle =>
         Status.Branch.Head ?? (Status.Branch.Oid is { } oid ? oid[..Math.Min(8, oid.Length)] : L10n.Tr("vcs.noBranch"));
 
-    /// VCS 分支组件标题：分支名 + 进行中的操作。与上游的差异由标题后的传入 / 传出箭头表示（与 IDEA 一致）。
+    /// VCS 分支组件标题：分支名 + 进行中的操作（SVN 显示分支路径与工作副本修订号）。
     public string BranchWidgetTitle
     {
         get
         {
+            if (Kind == VcsKind.Svn)
+            {
+                var rev = Status.Branch.Oid;
+                return string.IsNullOrEmpty(rev) ? $"SVN · {CurrentBranchTitle}" : $"SVN · {CurrentBranchTitle} @ {rev}";
+            }
             var parts = new List<string> { CurrentBranchTitle };
             switch (Status.State)
             {

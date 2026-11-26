@@ -95,6 +95,37 @@ pub enum CoreError {
 
     #[error("AI task cancelled")]
     AiCancelled,
+
+    /// 当前仓库类型（如 SVN）不支持该操作。
+    #[error("operation not supported by this VCS: {operation}")]
+    Unsupported { operation: String },
+
+    /// 本机未找到 svn 可执行文件（UI 据此提示按需/临时安装或指定路径）。
+    #[error("svn executable not found")]
+    SvnNotFound,
+
+    #[error("svn {found} is too old; {required} or newer is required")]
+    SvnTooOld { found: String, required: String },
+
+    /// SVN 工作副本被锁（E155004），需执行 Cleanup。
+    #[error("svn working copy is locked: {detail}")]
+    SvnWorkingCopyLocked { detail: String },
+
+    /// SVN 工作副本过旧（E155011 / E160028），提交前需先 Update。
+    #[error("svn working copy is out of date: {detail}")]
+    SvnOutOfDate { detail: String },
+
+    /// SVN 存在未解决冲突（E155015）。
+    #[error("svn conflict: {detail}")]
+    SvnConflict { detail: String },
+
+    /// SVN 需要认证凭据（E170001 / E215004）。
+    #[error("svn authentication required: {detail}")]
+    SvnAuthRequired { detail: String },
+
+    /// SVN 服务器 SSL 证书未受信任（E230001）。
+    #[error("svn certificate untrusted: {detail}")]
+    SvnCertificate { detail: String },
 }
 
 impl CoreError {
@@ -114,6 +145,32 @@ impl CoreError {
                 .any(|needle| stderr.contains(needle)) =>
             {
                 CoreError::AuthenticationFailed { detail: stderr }
+            }
+            other => other,
+        }
+    }
+
+    /// 按 `svn: E######` 错误码分类常见 SVN 错误，不依赖本地化文案。
+    pub(crate) fn classify_svn(self) -> Self {
+        match self {
+            CoreError::CommandFailed { stderr, .. } => {
+                if stderr.contains("E155004") {
+                    CoreError::SvnWorkingCopyLocked { detail: stderr }
+                } else if stderr.contains("E155011") || stderr.contains("E160028") {
+                    CoreError::SvnOutOfDate { detail: stderr }
+                } else if stderr.contains("E155015") {
+                    CoreError::SvnConflict { detail: stderr }
+                } else if stderr.contains("E170001") || stderr.contains("E215004") {
+                    CoreError::SvnAuthRequired { detail: stderr }
+                } else if stderr.contains("E230001") {
+                    CoreError::SvnCertificate { detail: stderr }
+                } else {
+                    CoreError::CommandFailed {
+                        command: "svn".into(),
+                        exit_code: 1,
+                        stderr,
+                    }
+                }
             }
             other => other,
         }

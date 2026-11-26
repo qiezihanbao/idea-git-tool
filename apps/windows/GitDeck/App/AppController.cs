@@ -71,10 +71,23 @@ public sealed class AppController
         {
             return Present(Repository.Open(path));
         }
+        catch (CoreException.SvnNotFound) when (owner is not null)
+        {
+            _ = HandleMissingSvnAndReopenAsync(path, owner);
+            return null;
+        }
         catch (CoreException error)
         {
             ShowError(owner, error);
             return null;
+        }
+    }
+
+    private async Task HandleMissingSvnAndReopenAsync(string path, Window owner)
+    {
+        if (await SvnInstallDialog.PromptAndInstallAsync(owner.Content.XamlRoot))
+        {
+            OpenProject(path, owner);
         }
     }
 
@@ -106,9 +119,31 @@ public sealed class AppController
         _ = progress.ShowAsync();
         try
         {
-            var repository = await Task.Run(() => CoreApi.CloneRepository(request.Url, request.Directory));
+            var repository = await Task.Run(() => request.Kind == VcsKind.Svn
+                ? CoreApi.CheckoutSvnRepository(request.Url, request.Directory)
+                : CoreApi.CloneRepository(request.Url, request.Directory));
             progress.Hide();
             Present(repository);
+        }
+        catch (CoreException.SvnNotFound)
+        {
+            progress.Hide();
+            if (await SvnInstallDialog.PromptAndInstallAsync(owner.Content.XamlRoot))
+            {
+                var retryProgress = CloneDialog.Progress(owner.Content.XamlRoot, request.Url);
+                _ = retryProgress.ShowAsync();
+                try
+                {
+                    var repository = await Task.Run(() => CoreApi.CheckoutSvnRepository(request.Url, request.Directory));
+                    retryProgress.Hide();
+                    Present(repository);
+                }
+                catch (CoreException retryError)
+                {
+                    retryProgress.Hide();
+                    await Dialogs.ShowError(owner.Content.XamlRoot, retryError);
+                }
+            }
         }
         catch (CoreException error)
         {

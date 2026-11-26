@@ -163,6 +163,14 @@ public sealed class FileWatcher : IDisposable
 
     private static bool IsRelevant(string relative)
     {
+        if (relative.StartsWith(".svn/", StringComparison.OrdinalIgnoreCase))
+        {
+            var svnInner = relative[5..];
+            // SVN 仅关注工作副本数据库变化，忽略 pristine 缓存与临时文件。
+            return svnInner.Equals("wc.db", StringComparison.OrdinalIgnoreCase)
+                || svnInner.Equals("wc.db-journal", StringComparison.OrdinalIgnoreCase);
+        }
+        if (relative.Equals(".svn", StringComparison.OrdinalIgnoreCase)) return false;
         if (!relative.StartsWith(".git/", StringComparison.OrdinalIgnoreCase)) return relative != ".git";
         var inner = relative[5..];
         if (inner.EndsWith(".lock", StringComparison.OrdinalIgnoreCase)) return false;

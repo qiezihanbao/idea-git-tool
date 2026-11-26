@@ -49,6 +49,9 @@ impl Repository {
         path: String,
         revision: Option<String>,
     ) -> std::result::Result<BlameResult, CoreError> {
+        if let Some(svn) = &self.svn {
+            return svn.blame(&path);
+        }
         let mut args = vec!["blame", "--porcelain"];
         if let Some(rev) = revision.as_deref() {
             if rev.starts_with('-') {
@@ -74,6 +77,9 @@ impl Repository {
         path: String,
         max_count: u32,
     ) -> std::result::Result<Vec<FileRevision>, CoreError> {
+        if let Some(svn) = &self.svn {
+            return svn.file_history(&path, max_count);
+        }
         let limit = format!(
             "--max-count={}",
             if max_count == 0 { 1000 } else { max_count }

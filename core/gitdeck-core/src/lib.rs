@@ -26,6 +26,7 @@ mod repo;
 mod rewrite;
 mod shelf;
 mod stash;
+pub mod svn;
 mod tags;
 mod workspace;
 
@@ -70,12 +71,17 @@ pub use remote::{
     OutgoingCommit, PushOptions, PushResult, PushTarget, Remote, UpdateMethod, UpdateResult,
 };
 pub use repo::{
-    GitInfo, RefreshScope, RepoSnapshot, Repository, clone_directory_name, clone_repository,
-    git_candidates, git_info, git_info_at,
+    GitInfo, RefreshScope, RepoSnapshot, Repository, VcsCapabilities, VcsKind,
+    clone_directory_name, clone_repository, git_candidates, git_info, git_info_at,
 };
 pub use rewrite::{RebaseAction, RebaseCommit, RebaseStep, ResetMode};
 pub use shelf::{ShelfEntry, ShelfFileVersions};
 pub use stash::{StashEntry, StashOptions, StashRevisions, UnstashOutcome, stash_revisions};
+pub use svn::{
+    SvnInfo, SvnInstallPlan, SvnProperty, checkout_svn_repository, install_svn_cli,
+    set_svn_credentials, set_svn_executable, svn_candidates, svn_info, svn_info_at,
+    svn_install_plan,
+};
 pub use tags::TagInfo;
 pub use workspace::{NestedRepository, Submodule, SubmoduleState, Worktree};
 

@@ -16,6 +16,14 @@ pub enum ChangeKind {
     Copied,
     Untracked,
     Ignored,
+    /// SVN：文件在磁盘上缺失（`!`）。
+    Missing,
+    /// SVN：文件被替换（`R`）。
+    Replaced,
+    /// SVN：路径类型冲突/被遮挡（`~`）。
+    Obstructed,
+    /// SVN：外部定义（`X`）。
+    External,
 }
 
 /// 冲突类型，对应 IDEA Conflicts 对话框中的 “Both Modified” 等状态。

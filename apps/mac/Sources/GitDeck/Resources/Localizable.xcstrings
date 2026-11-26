@@ -5475,6 +5475,125 @@
         }
       }
     },
+    "error.svnAuthRequired": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SVN authentication required.\\n%@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要 SVN 身份验证。\\n%@"
+          }
+        }
+      }
+    },
+    "error.svnCertificate": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SVN server certificate is not trusted.\\n%@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SVN 服务器 SSL 证书不受信任。\\n%@"
+          }
+        }
+      }
+    },
+    "error.svnConflict": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SVN conflict detected. Resolve conflicts before continuing.\\n%@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检测到 SVN 冲突，请先解决冲突。\\n%@"
+          }
+        }
+      }
+    },
+    "error.svnLocked": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SVN working copy is locked. Run Cleanup and try again.\\n%@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SVN 工作副本已锁定，请执行 Cleanup 后重试。\\n%@"
+          }
+        }
+      }
+    },
+    "error.svnNotFound": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SVN executable not found. Install Subversion 1.10+ or configure its path in Settings."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到 SVN 可执行文件。请安装 Subversion 1.10+ 或在设置中指定路径。"
+          }
+        }
+      }
+    },
+    "error.svnOutOfDate": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SVN working copy is out of date. Update before committing.\\n%@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SVN 工作副本已过期，提交前请先执行更新。\\n%@"
+          }
+        }
+      }
+    },
+    "error.svnTooOld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SVN %@ is too old; %@ or newer is required."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SVN %@ 版本过低，至少需要 %@。"
+          }
+        }
+      }
+    },
     "error.title": {
       "extractionState": "manual",
       "localizations": {
@@ -5522,6 +5641,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "无法识别指定的修订。"
+          }
+        }
+      }
+    },
+    "error.unsupported": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Operation not supported by this repository: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前仓库不支持该操作：%@"
           }
         }
       }
@@ -13036,6 +13172,91 @@
           "stringUnit": {
             "state": "translated",
             "value": "子模块已更新"
+          }
+        }
+      }
+    },
+    "svn.install.auto": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install via %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 %@ 安装"
+          }
+        }
+      }
+    },
+    "svn.install.download": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download Page"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前往下载页"
+          }
+        }
+      }
+    },
+    "svn.install.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This project is an SVN working copy, but no svn command-line tool (1.10+) was found on this machine. Would you like to install it now?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前目录为 SVN 工作副本，但本机未检测到 svn 命令行工具（1.10+）。是否立即按需安装？"
+          }
+        }
+      }
+    },
+    "svn.install.running": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installing Subversion..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在安装 Subversion..."
+          }
+        }
+      }
+    },
+    "svn.install.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subversion (SVN) Not Installed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未安装 Subversion (SVN)"
           }
         }
       }
