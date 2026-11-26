@@ -128,6 +128,12 @@ public sealed class CommitToolWindow : Grid
     /// 储藏选中的文件（为空时储藏主仓库的全部改动）。
     public event Action<List<(ProjectModel Model, List<string> Paths)>>? StashRequested;
 
+    public event Action<ProjectModel, List<string>>? SvnLockRequested;
+
+    public event Action<ProjectModel, List<string>>? SvnUnlockRequested;
+
+    public event Action<ProjectModel, string>? SvnPropertiesRequested;
+
     /// 把选中的改动保存为补丁（为空时为主仓库的全部改动）。
     public event Action<List<(ProjectModel Model, List<string> Paths)>>? CreatePatchRequested;
 
@@ -178,6 +184,10 @@ public sealed class CommitToolWindow : Grid
         _stashContent.Children.Add(stashes);
         _shelfContent.Children.Clear();
         _shelfContent.Children.Add(shelf);
+        if (!_model.Capabilities.Stash && _tabButtons.Count > 1)
+        {
+            _tabButtons[1].Visibility = Visibility.Collapsed;
+        }
         SelectTab(_selectedTab);
     }
 
@@ -289,7 +299,9 @@ public sealed class CommitToolWindow : Grid
         _commitButton.Click += (_, _) => _ = Commit(pushAfter: false);
         ToolTipService.SetToolTip(_commitButton, L10n.Tr("commit.button.commit.tooltip"));
         _commitPushButton.Click += (_, _) => _ = Commit(pushAfter: true);
+        _commitPushButton.Visibility = _model.Capabilities.PushPull ? Visibility.Visible : Visibility.Collapsed;
         _amend.Click += (_, _) => AmendToggled();
+        _amend.Visibility = _model.Capabilities.Amend ? Visibility.Visible : Visibility.Collapsed;
         _optionsButton.Click += (_, _) => ShowOptions();
         var buttons = new Grid { Margin = new Thickness(10, 8, 10, 10), ColumnSpacing = 8 };
         buttons.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -876,9 +888,32 @@ public sealed class CommitToolWindow : Grid
             Add(menu, L10n.Tr("git.action.showHistory"), () => ShowHistory?.Invoke(historyTarget!.Model, historyTarget.Change.Path),
                 enabled: historyTarget is not null && !historyTarget.Change.IsUntracked());
             Add(menu, L10n.Tr("commit.action.rollback"), () => _ = RollbackSelected());
-            Add(menu, L10n.Tr("commit.action.shelve"), ShelveSelected);
-            Add(menu, L10n.Tr("stash.action.stashSelected"), StashSelected);
-            Add(menu, L10n.Tr("patch.menu.createSelected"), () => CreatePatchRequested?.Invoke(Grouped(SelectedFiles().Where(e => e.Change.Conflict is null))));
+            if (_model.Capabilities.Shelf) Add(menu, L10n.Tr("commit.action.shelve"), ShelveSelected);
+            if (_model.Capabilities.Stash) Add(menu, L10n.Tr("stash.action.stashSelected"), StashSelected);
+            if (_model.Kind == VcsKind.Git)
+            {
+                Add(menu, L10n.Tr("patch.menu.createSelected"), () => CreatePatchRequested?.Invoke(Grouped(SelectedFiles().Where(e => e.Change.Conflict is null))));
+            }
+            if (_model.Capabilities.FileLocking || _model.Capabilities.Properties)
+            {
+                var svnSelected = SelectedFiles().Where(e => e.Model.Kind == VcsKind.Svn && !e.Change.IsUntracked()).ToList();
+                menu.Items.Add(new MenuFlyoutSeparator());
+                if (_model.Capabilities.FileLocking)
+                {
+                    Add(menu, L10n.Tr("svn.action.lock"), () =>
+                    {
+                        if (svnSelected.Count > 0) SvnLockRequested?.Invoke(svnSelected[0].Model, svnSelected.Select(s => s.Change.Path).ToList());
+                    }, enabled: svnSelected.Count > 0);
+                    Add(menu, L10n.Tr("svn.action.unlock"), () =>
+                    {
+                        if (svnSelected.Count > 0) SvnUnlockRequested?.Invoke(svnSelected[0].Model, svnSelected.Select(s => s.Change.Path).ToList());
+                    }, enabled: svnSelected.Count > 0);
+                }
+                if (_model.Capabilities.Properties && historyTarget is { Model.Kind: VcsKind.Svn })
+                {
+                    Add(menu, L10n.Tr("svn.action.properties"), () => SvnPropertiesRequested?.Invoke(historyTarget.Model, historyTarget.Change.Path));
+                }
+            }
             menu.Items.Add(new MenuFlyoutSeparator());
             var conflictTarget = SelectedFiles().FirstOrDefault(e => e.Change.Conflict is not null);
             var conflictModel = conflictTarget?.Model ?? _workspace.Models.FirstOrDefault(m => m.Status.Changes.Any(c => c.Conflict is not null)) ?? _model;

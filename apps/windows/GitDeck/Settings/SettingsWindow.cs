@@ -394,6 +394,77 @@ public sealed class SettingsWindow : Window
         showDialog.Click += (_, _) => GitSettings.ShowUpdateDialog = showDialog.IsChecked == true;
         form.Add(null, showDialog);
         RunTest();
+
+        // SVN 可执行文件配置与按需安装入口（与 Git 路径配置同页呈现）
+        var svnPath = new ComboBox { IsEditable = true, Width = 320, PlaceholderText = L10n.Tr("settings.svn.path.placeholder"), Text = Settings.GetString("svn.executable") ?? "" };
+        var svnBrowse = new Button { Content = L10n.Tr("clone.browse") };
+        var svnTest = new Button { Content = L10n.Tr("settings.git.test") };
+        var svnInstall = new Button { Content = L10n.Tr("svn.install.title"), Visibility = Visibility.Collapsed };
+        var svnResult = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 360 };
+        void CommitSvn()
+        {
+            var value = (svnPath.Text ?? "").Trim();
+            Settings.Set("svn.executable", value.Length == 0 ? null : value);
+            CoreApi.SetSvnExecutable(value.Length == 0 ? null : value);
+            RunSvnTest();
+        }
+        void RunSvnTest()
+        {
+            var value = (svnPath.Text ?? "").Trim();
+            svnResult.Text = L10n.Tr("settings.git.testing");
+            Themed.Foreground(svnResult, "SecondaryTextBrush");
+            Task.Run(() => value.Length == 0 ? CoreApi.SvnInfo() : CoreApi.SvnInfoAt(value)).ContinueWith(task => DispatcherQueue.TryEnqueue(() =>
+            {
+                if (task.Exception?.InnerException is { } error)
+                {
+                    svnResult.Text = L10n.Message(error);
+                    Themed.Foreground(svnResult, "StatusConflictBrush");
+                    svnInstall.Visibility = error is CoreException.SvnNotFound ? Visibility.Visible : Visibility.Collapsed;
+                }
+                else
+                {
+                    svnResult.Text = L10n.Tr("settings.git.found", task.Result.Version, task.Result.Path);
+                    Themed.Foreground(svnResult, "StatusAddedBrush");
+                    svnInstall.Visibility = Visibility.Collapsed;
+                }
+                ToolTipService.SetToolTip(svnResult, svnResult.Text);
+            }), TaskScheduler.Default);
+        }
+        svnPath.TextSubmitted += (_, _) => CommitSvn();
+        svnPath.LostFocus += (_, _) => CommitSvn();
+        svnPath.SelectionChanged += (_, _) =>
+        {
+            if (svnPath.SelectedItem is string selected)
+            {
+                svnPath.Text = selected;
+                CommitSvn();
+            }
+        };
+        svnBrowse.Click += async (_, _) =>
+        {
+            var picker = new Microsoft.Windows.Storage.Pickers.FileOpenPicker(AppWindow.Id);
+            picker.FileTypeFilter.Add(".exe");
+            if (await picker.PickSingleFileAsync() is { } file)
+            {
+                svnPath.Text = file.Path;
+                CommitSvn();
+            }
+        };
+        svnTest.Click += (_, _) => RunSvnTest();
+        svnInstall.Click += async (_, _) =>
+        {
+            if (Content?.XamlRoot is { } xamlRoot && await Welcome.SvnInstallDialog.PromptAndInstallAsync(xamlRoot))
+            {
+                RunSvnTest();
+            }
+        };
+        Task.Run(CoreApi.SvnCandidates).ContinueWith(task => DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!task.IsFaulted) svnPath.ItemsSource = task.Result.Select(s => s.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }), TaskScheduler.Default);
+        form.Add("settings.svn.path", Row(svnPath, svnBrowse));
+        form.Add(null, Row(svnTest, svnInstall, svnResult));
+        RunSvnTest();
         return form;
     }
 

@@ -110,33 +110,57 @@ public static class MainMenu
 
     private static MenuFlyoutSubItem GitMenu(ProjectWindow window)
     {
-        var menu = new MenuFlyoutSubItem { Text = L10n.Tr("menu.git") };
+        var caps = window.Model.Capabilities;
+        var isSvn = window.Model.Kind == Core.VcsKind.Svn;
+        var menu = new MenuFlyoutSubItem { Text = isSvn ? "SVN" : L10n.Tr("menu.git") };
         var ops = window.Operations;
+        var svnOps = window.SvnOperations;
         menu.Items.Add(Item(L10n.Tr("git.action.commit"), window.ShowCommit, "Ctrl+K"));
-        menu.Items.Add(Item(L10n.Tr("git.action.push"), window.PushAll, "Ctrl+Shift+K"));
+        if (caps.PushPull) menu.Items.Add(Item(L10n.Tr("git.action.push"), window.PushAll, "Ctrl+Shift+K"));
         menu.Items.Add(Item(L10n.Tr("git.action.update"), window.UpdateAll, "Ctrl+T"));
-        menu.Items.Add(Item(L10n.Tr("git.action.fetch"), window.FetchAll));
+        if (caps.PushPull) menu.Items.Add(Item(L10n.Tr("git.action.fetch"), window.FetchAll));
+        if (isSvn)
+        {
+            menu.Items.Add(Item(L10n.Tr("svn.action.checkRemote"), () => _ = svnOps.CheckRemoteStatusAsync()));
+            menu.Items.Add(new MenuFlyoutSeparator());
+            menu.Items.Add(Item(L10n.Tr("svn.action.switch"), () => _ = svnOps.SwitchAsync()));
+            menu.Items.Add(Item(L10n.Tr("svn.action.relocate"), () => _ = svnOps.RelocateAsync()));
+            menu.Items.Add(Item(L10n.Tr("svn.action.properties"), () => _ = svnOps.ShowPropertiesAsync("")));
+            menu.Items.Add(Item(L10n.Tr("svn.action.cleanup"), () => _ = svnOps.CleanupAsync()));
+        }
         menu.Items.Add(new MenuFlyoutSeparator());
-        menu.Items.Add(Item(L10n.Tr("git.action.branches"), window.ShowBranches, "Ctrl+Shift+`"));
-        menu.Items.Add(Item(L10n.Tr("branches.action.new"), () => ops.NewBranch(), "Ctrl+Alt+N"));
-        menu.Items.Add(Item(L10n.Tr("branches.action.checkoutRevision"), ops.CheckoutRevisionDialog));
-        menu.Items.Add(Item(L10n.Tr("tag.new.menu"), window.NewTag));
-        menu.Items.Add(new MenuFlyoutSeparator());
-        menu.Items.Add(Item(L10n.Tr("patch.menu.create"), window.CreatePatch));
-        menu.Items.Add(Item(L10n.Tr("patch.menu.apply"), window.ApplyPatch));
-        menu.Items.Add(new MenuFlyoutSeparator());
+        if (caps.LocalBranches)
+        {
+            menu.Items.Add(Item(L10n.Tr("git.action.branches"), window.ShowBranches, "Ctrl+Shift+`"));
+            menu.Items.Add(Item(L10n.Tr("branches.action.new"), () => ops.NewBranch(), "Ctrl+Alt+N"));
+            menu.Items.Add(Item(L10n.Tr("branches.action.checkoutRevision"), ops.CheckoutRevisionDialog));
+            menu.Items.Add(Item(L10n.Tr("tag.new.menu"), window.NewTag));
+            menu.Items.Add(new MenuFlyoutSeparator());
+        }
+        if (!isSvn)
+        {
+            menu.Items.Add(Item(L10n.Tr("patch.menu.create"), window.CreatePatch));
+            menu.Items.Add(Item(L10n.Tr("patch.menu.apply"), window.ApplyPatch));
+            menu.Items.Add(new MenuFlyoutSeparator());
+        }
         menu.Items.Add(Item(L10n.Tr("workspace.menu.add"), window.AddRepository));
         menu.Items.Add(Item(L10n.Tr("workspace.menu.manage"), window.ManageRepositories));
-        menu.Items.Add(Item(L10n.Tr("remotes.menu"), window.ManageRemotes));
-        menu.Items.Add(Item(L10n.Tr("submodules.menu"), window.ManageSubmodules));
-        menu.Items.Add(Item(L10n.Tr("worktree.menu.new"), window.NewWorktree));
+        if (caps.PushPull) menu.Items.Add(Item(L10n.Tr("remotes.menu"), window.ManageRemotes));
+        if (caps.Submodules) menu.Items.Add(Item(L10n.Tr("submodules.menu"), window.ManageSubmodules));
+        if (caps.Worktrees) menu.Items.Add(Item(L10n.Tr("worktree.menu.new"), window.NewWorktree));
         menu.Items.Add(Item(L10n.Tr("console.menu"), window.ShowGitConsole));
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(Item(L10n.Tr("commit.action.rollback"), window.RollbackChanges, "Ctrl+Alt+Z"));
-        menu.Items.Add(Item(L10n.Tr("stash.menu.stash"), window.StashChanges));
-        menu.Items.Add(Item(L10n.Tr("stash.menu.unstash"), window.UnstashChanges));
-        menu.Items.Add(Item(L10n.Tr("shelf.menu.shelve"), window.ShelveChanges));
-        menu.Items.Add(Item(L10n.Tr("shelf.menu.show"), window.ShowShelf));
+        if (caps.Stash)
+        {
+            menu.Items.Add(Item(L10n.Tr("stash.menu.stash"), window.StashChanges));
+            menu.Items.Add(Item(L10n.Tr("stash.menu.unstash"), window.UnstashChanges));
+        }
+        if (caps.Shelf)
+        {
+            menu.Items.Add(Item(L10n.Tr("shelf.menu.shelve"), window.ShelveChanges));
+            menu.Items.Add(Item(L10n.Tr("shelf.menu.show"), window.ShowShelf));
+        }
         menu.Items.Add(new MenuFlyoutSeparator());
         var review = Item(L10n.Tr("ai.menu.reviewLocal"), window.ReviewLocalChanges);
         review.IsEnabled = !window.IsAiReviewRunning && window.Model.Status.Changes.Length > 0;

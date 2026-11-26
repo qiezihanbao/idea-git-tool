@@ -32,7 +32,7 @@ public sealed class GitToolWindow : Grid
         var header = _header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         header.Children.Add(Themed.Foreground(new TextBlock
         {
-            Text = L10n.Tr("toolwindow.git"),
+            Text = model.Kind == VcsKind.Svn ? "SVN" : L10n.Tr("toolwindow.git"),
             FontWeight = FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 14, 0),
@@ -41,7 +41,10 @@ public sealed class GitToolWindow : Grid
         Console = new ConsoleView(model.RootPath);
         Worktrees = new WorktreesView(model, operations);
         AddTab(header, "git.tab.console", Console);
-        AddTab(header, "git.tab.worktrees", Worktrees);
+        if (model.Capabilities.Worktrees)
+        {
+            AddTab(header, "git.tab.worktrees", Worktrees);
+        }
         Children.Add(header);
         Select(0);
         // 选中页签的背景取自主题资源，元素进入可视树或主题切换后重新取色。

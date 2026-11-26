@@ -59,37 +59,54 @@ public sealed class WorkspaceOperations(Workspace workspace, Func<ProjectModel, 
 
     public async Task FetchAll()
     {
+        var gitModels = workspace.Models.Where(m => m.Capabilities.PushPull).ToList();
+        if (gitModels.Count == 0) return;
         if (!workspace.IsMultiRoot)
         {
             await Primary.Fetch();
             return;
         }
         if (IsRunning) return;
-        var results = await RunEach(L10n.Tr("ops.progress.fetch"), workspace.Models, repo => repo.Fetch(false));
+        var results = await RunEach(L10n.Tr("ops.progress.fetch"), gitModels, repo => repo.Fetch(false));
         if (await ReportFailures(results, L10n.Tr("git.action.fetch"))) return;
         var total = results.Sum(r => (long)r.Value);
         workspace.Primary.Post(total == 0 ? L10n.Tr("ops.fetch.nothing") : L10n.Tr("workspace.fetch.done", total, results.Count));
     }
 
-    /// 更新所有设置了上游的仓库；某个仓库出现冲突时停止并提示。
+    /// 更新所有设置了上游的仓库（Git 走 pull/rebase，SVN 走 svn update）；某个仓库出现冲突时停止并提示。
     public async Task UpdateAll()
     {
         if (!workspace.IsMultiRoot)
         {
+            if (workspace.Primary.Kind == VcsKind.Svn)
+            {
+                if (root() is { } xamlRoot)
+                {
+                    await new SvnOperations(workspace.Primary, () => xamlRoot).UpdateAsync();
+                }
+                return;
+            }
             await Primary.UpdateProject();
             return;
         }
-        if (IsRunning || await Primary.ChooseUpdateMethod() is not { } method) return;
-        var targets = workspace.Models.Where(m => m.Status.Branch.Upstream is not null).ToList();
-        if (targets.Count == 0)
+        if (IsRunning) return;
+        var gitTargets = workspace.Models.Where(m => m.Kind == VcsKind.Git && m.Status.Branch.Upstream is not null).ToList();
+        var svnTargets = workspace.Models.Where(m => m.Kind == VcsKind.Svn).ToList();
+        if (gitTargets.Count == 0 && svnTargets.Count == 0)
         {
             workspace.Primary.Post(L10n.Tr("workspace.update.noUpstream"), isError: true);
             return;
         }
-        var results = new List<(ProjectModel Model, UpdateResult? Value, Exception? Error)>();
-        foreach (var model in targets)
+        UpdateMethod? method = null;
+        if (gitTargets.Count > 0)
         {
-            var result = await RunEach(L10n.Tr("ops.progress.update"), [model], repo => repo.UpdateProject(method));
+            method = await Primary.ChooseUpdateMethod();
+            if (method is null) return;
+        }
+        var results = new List<(ProjectModel Model, UpdateResult? Value, Exception? Error)>();
+        foreach (var model in gitTargets)
+        {
+            var result = await RunEach(L10n.Tr("ops.progress.update"), [model], repo => repo.UpdateProject(method!.Value));
             results.AddRange(result);
             if (result[0].Value is { Outcome: MergeOutcome.Conflicts } update)
             {
@@ -98,21 +115,29 @@ public sealed class WorkspaceOperations(Workspace workspace, Func<ProjectModel, 
                 return;
             }
         }
+        foreach (var model in svnTargets)
+        {
+            var svnRes = await RunEach(L10n.Tr("svn.op.updating"), [model], repo => repo.SvnUpdate());
+            if (await ReportFailures(svnRes, L10n.Tr("git.action.update"))) return;
+        }
         if (await ReportFailures(results, L10n.Tr("git.action.update"))) return;
         var received = results.Sum(r => (long)(r.Value?.Received ?? 0));
-        workspace.Primary.Post(received == 0 ? L10n.Tr("ops.update.upToDate") : L10n.Tr("workspace.update.done", received, results.Count));
+        var totalRepos = gitTargets.Count + svnTargets.Count;
+        workspace.Primary.Post(received == 0 ? L10n.Tr("ops.update.upToDate") : L10n.Tr("workspace.update.done", received, totalRepos));
     }
 
-    /// 有待推送提交的仓库：只有一个时打开其 Push 对话框，多个时列出供勾选后一起推送。
+    /// 有待推送提交的仓库（仅 Git）：只有一个时打开其 Push 对话框，多个时列出供勾选后一起推送。
     public async Task PushAll()
     {
+        var gitModels = workspace.Models.Where(m => m.Capabilities.PushPull).ToList();
+        if (gitModels.Count == 0) return;
         if (!workspace.IsMultiRoot)
         {
             await Primary.Push();
             return;
         }
         if (IsRunning) return;
-        var targets = await RunEach(L10n.Tr("workspace.push.checking"), workspace.Models, repo => repo.PushTarget());
+        var targets = await RunEach(L10n.Tr("workspace.push.checking"), gitModels, repo => repo.PushTarget());
         var pending = targets.Where(t => t.Value is { Commits.Length: > 0, Remote: not null }).Select(t => (t.Model, Target: t.Value!)).ToList();
         switch (pending.Count)
         {

@@ -24,7 +24,11 @@ public static class GitSettings
     }
 
     /// 把设置传给核心（启动时与修改后调用）；只影响之后打开的仓库。
-    public static void Apply() => CoreApi.SetGitExecutable(ExecutablePath);
+    public static void Apply()
+    {
+        CoreApi.SetGitExecutable(ExecutablePath);
+        CoreApi.SetSvnExecutable(Settings.GetString("svn.executable"));
+    }
 
     public static UpdateMethod UpdateMethod
     {

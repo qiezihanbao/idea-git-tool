@@ -90,6 +90,7 @@ public sealed class ProjectWindow : Window
         _editor = new EditorArea(Model);
         _projectTree = new ProjectTree(Model);
         _operations = new GitOperations(Model, () => _root.XamlRoot);
+        SvnOperations = new SvnOperations(Model, () => _root.XamlRoot);
         _workspace = new Workspace(Model);
         _commitWindow = new CommitToolWindow(_workspace, _lineSelections);
         _editor.Workspace = _workspace;
@@ -175,6 +176,8 @@ public sealed class ProjectWindow : Window
     }
 
     public ProjectModel Model { get; }
+
+    public SvnOperations SvnOperations { get; }
 
     // MARK: - 布局
 
@@ -298,11 +301,18 @@ public sealed class ProjectWindow : Window
         _commitButton.Click += (_, _) => ShowCommit();
         _updateButton.Click += (_, _) => UpdateAll();
         _pushButton.Click += (_, _) => PushAll();
+        if (!Model.Capabilities.PushPull && !_workspace.IsMultiRoot)
+        {
+            _pushButton.Visibility = Visibility.Collapsed;
+        }
 
         _projectTree.OpenFile += path => _editor.Open(path);
         _commitWindow.OpenFile += path => _editor.Open(path);
         _commitWindow.ShowDiff += (model, change, key) => ShowLocalDiff(change, model, key);
         _commitWindow.PushAfterCommit += PushAll;
+        _commitWindow.SvnLockRequested += (model, paths) => _ = new SvnOperations(model, () => _root.XamlRoot).LockAsync(paths);
+        _commitWindow.SvnUnlockRequested += (model, paths) => _ = new SvnOperations(model, () => _root.XamlRoot).UnlockAsync(paths);
+        _commitWindow.SvnPropertiesRequested += (model, path) => _ = new SvnOperations(model, () => _root.XamlRoot).ShowPropertiesAsync(path);
         _commitWindow.ResolveConflict += (model, change) =>
         {
             var resolver = ConflictsFor(model);

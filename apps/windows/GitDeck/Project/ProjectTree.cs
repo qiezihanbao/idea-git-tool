@@ -294,7 +294,8 @@ public sealed partial class ProjectTree
             {
                 foreach (var entry in new DirectoryInfo(FullPath).EnumerateFileSystemInfos())
                 {
-                    if (entry.Name.Equals(".git", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (entry.Name.Equals(".git", StringComparison.OrdinalIgnoreCase)
+                        || entry.Name.Equals(".svn", StringComparison.OrdinalIgnoreCase)) continue;
                     var isDirectory = entry.Attributes.HasFlag(FileAttributes.Directory);
                     if (existing.TryGetValue(entry.Name, out var reused) && reused.IsDirectory == isDirectory)
                     {
