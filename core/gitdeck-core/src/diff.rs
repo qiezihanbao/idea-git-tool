@@ -3,6 +3,7 @@
 //! 先按行比较得到变更块，再在“修改”块内按单词比较，标出具体变化的位置。
 //! 所有字符偏移均为 UTF-16，与两端 UI 的字符串编址一致。
 
+use std::borrow::Cow;
 use std::time::{Duration, Instant};
 
 use similar::{Algorithm, DiffOp};
@@ -67,8 +68,8 @@ const INLINE_MAX_LINES: u32 = 200;
 /// 计算从 `base` 到 `text` 的行级变更。换行符差异（CRLF / LF）被忽略，与 IDEA 一致。
 #[uniffi::export]
 pub fn line_changes(base: String, text: String) -> Vec<LineChange> {
-    let old = Lines::new(&base);
-    let new = Lines::new(&text);
+    let old = Lines::new_without_offsets(&base);
+    let new = Lines::new_without_offsets(&text);
     line_blocks(&old, &new, WhitespaceMode::Compare)
 }
 
@@ -118,8 +119,8 @@ pub fn partial_text(
     let raw_old: Vec<&str> = base.split_inclusive('\n').collect();
     let raw_new: Vec<&str> = text.split_inclusive('\n').collect();
     let blocks = line_blocks(
-        &Lines::new(&base),
-        &Lines::new(&text),
+        &Lines::new_without_offsets(&base),
+        &Lines::new_without_offsets(&text),
         WhitespaceMode::Compare,
     );
 
@@ -154,8 +155,8 @@ pub fn partial_text(
 }
 
 pub(crate) fn line_blocks(old: &Lines, new: &Lines, whitespace: WhitespaceMode) -> Vec<LineChange> {
-    let old_keys: Vec<String> = old.lines.iter().map(|l| normalize(l, whitespace)).collect();
-    let new_keys: Vec<String> = new.lines.iter().map(|l| normalize(l, whitespace)).collect();
+    let old_keys: Vec<Cow<'_, str>> = old.lines.iter().map(|l| normalize(l, whitespace)).collect();
+    let new_keys: Vec<Cow<'_, str>> = new.lines.iter().map(|l| normalize(l, whitespace)).collect();
     let ops = similar::capture_diff_slices_deadline(
         Algorithm::Myers,
         &old_keys,
@@ -213,11 +214,11 @@ fn kind_of(base_count: u32, count: u32) -> LineChangeKind {
     }
 }
 
-fn normalize(line: &str, whitespace: WhitespaceMode) -> String {
+fn normalize<'a>(line: &'a str, whitespace: WhitespaceMode) -> Cow<'a, str> {
     match whitespace {
-        WhitespaceMode::Compare => line.to_owned(),
-        WhitespaceMode::Trim => line.trim().to_owned(),
-        WhitespaceMode::Ignore => line.chars().filter(|c| !c.is_whitespace()).collect(),
+        WhitespaceMode::Compare => Cow::Borrowed(line),
+        WhitespaceMode::Trim => Cow::Borrowed(line.trim()),
+        WhitespaceMode::Ignore => Cow::Owned(line.chars().filter(|c| !c.is_whitespace()).collect()),
     }
 }
 
@@ -239,6 +240,21 @@ impl<'a> Lines<'a> {
             lines.push(line.strip_suffix('\r').unwrap_or(line));
         }
         Lines { lines, starts }
+    }
+
+    /// 仅切分行内容而不计算 UTF-16 偏移（用于 `line_changes` 与 `partial_text`）。
+    pub(crate) fn new_without_offsets(text: &'a str) -> Self {
+        let lines = text
+            .split_inclusive('\n')
+            .map(|raw| {
+                let line = raw.strip_suffix('\n').unwrap_or(raw);
+                line.strip_suffix('\r').unwrap_or(line)
+            })
+            .collect();
+        Lines {
+            lines,
+            starts: Vec::new(),
+        }
     }
 }
 

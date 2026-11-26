@@ -108,6 +108,8 @@ enum SyntaxTheme {
         case .namespace: Theme.dynamic(light: 0x000000, dark: 0xBCBEC4)
         case .label: Theme.dynamic(light: 0x9E880D, dark: 0xB3AE60)
         case .heading: Theme.dynamic(light: 0x0033B3, dark: 0xCF8E6D)
+        case .emphasis: Theme.dynamic(light: 0x871094, dark: 0xC77DBB)
+        case .strong: Theme.dynamic(light: 0x0033B3, dark: 0xCF8E6D)
         }
     }
 }

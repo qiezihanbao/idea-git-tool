@@ -9,7 +9,7 @@ namespace GitDeck.Project;
 public sealed class ProjectModel
 {
     private readonly DispatcherQueue _dispatcher = DispatcherQueue.GetForCurrentThread();
-    private bool _pendingRefresh;
+    private RefreshScope? _pendingScope;
 
     public ProjectModel(Repository repository)
     {
@@ -50,7 +50,7 @@ public sealed class ProjectModel
 
     /// 下一次调用 <see cref="Refresh"/> 完成时的代数。若当前正在刷新，则会在结束后再补刷一次，返回的是那次补刷的代数。
     public ulong NextRefreshGeneration() =>
-        RefreshGeneration + (IsRefreshing || _pendingRefresh ? 2UL : 1UL);
+        RefreshGeneration + (IsRefreshing || _pendingScope is not null ? 2UL : 1UL);
 
     public string? LastError { get; private set; }
 
@@ -84,18 +84,18 @@ public sealed class ProjectModel
         Changed?.Invoke();
     }
 
-    /// 刷新状态与分支。刷新进行中再次调用时，会在结束后补刷一次。
-    public void Refresh()
+    /// 按范围并发刷新状态与引用。刷新进行中再次调用时，会合并范围并在结束后补刷一次。
+    public void Refresh(RefreshScope scope = RefreshScope.All)
     {
         if (IsRefreshing)
         {
-            _pendingRefresh = true;
+            _pendingScope = _pendingScope is { } prev ? MergeScope(prev, scope) : scope;
             return;
         }
         IsRefreshing = true;
         Changed?.Invoke();
         var repository = Repository;
-        Task.Run(() => (repository.Status(), repository.Branches(), repository.Tags(), repository.Stashes())).ContinueWith(task =>
+        Task.Run(() => repository.RefreshSnapshot(scope)).ContinueWith(task =>
         {
             _dispatcher.TryEnqueue(() =>
             {
@@ -105,19 +105,28 @@ public sealed class ProjectModel
                 }
                 else
                 {
-                    (Status, Branches, Tags, Stashes) = task.Result;
+                    var snapshot = task.Result;
+                    Status = snapshot.Status;
+                    if (snapshot.Branches is { } branches) Branches = branches;
+                    if (snapshot.Tags is { } tags) Tags = tags;
+                    if (snapshot.Stashes is { } stashes) Stashes = stashes;
                     ChangesByPath = Status.Changes.GroupBy(c => c.Path).ToDictionary(g => g.Key, g => g.First());
                     LastError = null;
                 }
                 IsRefreshing = false;
                 RefreshGeneration++;
                 Changed?.Invoke();
-                if (_pendingRefresh)
+                if (_pendingScope is { } nextScope)
                 {
-                    _pendingRefresh = false;
-                    Refresh();
+                    _pendingScope = null;
+                    Refresh(nextScope);
                 }
             });
         }, TaskScheduler.Default);
     }
+
+    private static RefreshScope MergeScope(RefreshScope a, RefreshScope b) =>
+        a == RefreshScope.All || b == RefreshScope.All ? RefreshScope.All
+        : a == RefreshScope.StatusAndRefs || b == RefreshScope.StatusAndRefs ? RefreshScope.StatusAndRefs
+        : RefreshScope.StatusOnly;
 }

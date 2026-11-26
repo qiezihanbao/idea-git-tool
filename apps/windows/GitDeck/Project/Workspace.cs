@@ -202,9 +202,9 @@ public sealed class Workspace
 
     public bool IsRefreshing => _models.Any(m => m.IsRefreshing);
 
-    public void RefreshAll()
+    public void RefreshAll(RefreshScope scope = RefreshScope.All)
     {
-        foreach (var model in _models) model.Refresh();
+        foreach (var model in _models) model.Refresh(scope);
     }
 }
 

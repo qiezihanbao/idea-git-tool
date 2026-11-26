@@ -296,3 +296,52 @@ fn rejects_non_hash_arguments() {
         );
     }
 }
+
+#[test]
+fn streaming_log_session_matches_batch_log() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    branchy_repo(dir);
+    let repo = open(dir);
+
+    let batch = repo.log(LogFilter::default()).unwrap();
+    let session = repo.open_log(LogFilter::default()).unwrap();
+    let p1 = session.next_page(2).unwrap();
+    assert_eq!(p1.commits.len(), 2);
+    assert!(p1.has_more);
+    let p2 = session.next_page(10).unwrap();
+    assert!(!p2.has_more);
+
+    let mut streamed = p1.commits;
+    streamed.extend(p2.commits);
+    assert_eq!(streamed, batch.commits);
+}
+
+#[test]
+fn refresh_snapshot_and_ignored_paths() {
+    use gitdeck_core::RefreshScope;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    new_repo(dir);
+    std::fs::write(dir.join(".gitignore"), "target/\n*.tmp\n").unwrap();
+    let repo = open(dir);
+
+    let status_only = repo.refresh_snapshot(RefreshScope::StatusOnly).unwrap();
+    assert!(status_only.branches.is_none());
+    assert!(status_only.tags.is_none());
+    assert!(status_only.stashes.is_none());
+
+    let all = repo.refresh_snapshot(RefreshScope::All).unwrap();
+    assert!(all.branches.is_some());
+    assert!(all.tags.is_some());
+    assert!(all.stashes.is_some());
+
+    let ignored = repo.ignored_paths(vec![
+        "target/debug/app.exe".into(),
+        "readme.md".into(),
+        "foo.tmp".into(),
+    ]);
+    assert!(ignored.contains(&"target/debug/app.exe".to_owned()));
+    assert!(ignored.contains(&"foo.tmp".to_owned()));
+    assert!(!ignored.contains(&"readme.md".to_owned()));
+}

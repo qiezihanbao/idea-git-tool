@@ -142,11 +142,14 @@ public sealed class ProjectWindow : Window
         _projectTree.Workspace = _workspace;
         _workspace.Changed += WorkspaceChanged;
         _workspace.Load();
-        _fileWatcher = new FileWatcher(Model.RootPath, paths =>
-        {
-            _workspace.RefreshAll();
-            _editor.ReloadFromDisk(paths);
-        });
+        _fileWatcher = new FileWatcher(
+            Model.RootPath,
+            (paths, scope) =>
+            {
+                _workspace.RefreshAll(scope);
+                _editor.ReloadFromDisk(paths);
+            },
+            paths => Model.Repository.IgnoredPaths(paths));
         _fileWatcher.Start();
         _editor.RestoreSession();
 

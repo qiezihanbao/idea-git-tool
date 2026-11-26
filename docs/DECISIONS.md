@@ -35,6 +35,8 @@
 | 16 | Windows 上的 git（2026-10-20，修改第 4 项） | **不内置 MinGit，只使用用户安装的 Git for Windows** | 找不到 git 时欢迎页提示并给出下载链接，设置中可手动指定 git 路径；避免随包分发 GPL-2.0 程序及其合规材料。以后需要时再考虑内置 |
 | 17 | Windows 运行环境（2026-10-20） | **.NET 10 LTS + Windows App SDK 2.5.x，最低 Windows 10 1809（build 17763）** | 与 Windows App SDK、WinUIEdit 的最低版本一致；Windows 11 上使用 Mica 背景，Windows 10 自动退回普通背景 |
 | 18 | CLI 评审（2026-11-10，Phase B / issue #8） | **本机 CLI 可作为评审后端**，由 GitDeck 执行工具并推送现有 ReviewEvent；写权限默认关闭 | 设置中可选 HTTP 或本机 CLI。探测至少支持 `claude`（Claude Code）。调用 `claude` 时禁用其内置 Read/Write/Bash 等工具，只允许 GitDeck 经本机 MCP 暴露的工具，从而不绕过敏感文件过滤。写入类工具仅在用户开启后加入工具面。生成提交信息仍走 HTTP 模型服务。缺失 CLI 返回明确错误，不崩溃 |
+| 19 | Markdown 渲染（2026-11-27） | **核心解析 IR + 两端原生渲染**（不引入 WebView） | 遵循第 1、14 项原生原则，使用 `pulldown-cmark`（MIT）在 Rust 核心输出结构化块/行内 IR，mac 端用 AppKit（`NSTextView` / `NSAttributedString`）、Windows 端用 WinUI 3（`RichTextBlock` / 虚拟化块列表）原生渲染；代码块直接复用核心 tree-sitter 高亮 |
+| 20 | SVN 兼容（2026-11-27） | **单软件同时管理 Git 与 SVN 仓库**；调用系统 `svn` CLI（最低 **1.10**），不强制随包内置，按本机检测结果引导或临时安装 | 核心通过统一 `Repository` + 内部 `Backend` 枚举分派，并导出 `VcsCapabilities` 驱动 UI 显隐；所有 `svn` 输出使用 `--xml --non-interactive` 解析；最低 1.10 以支持 `--password-from-stdin`；缺失 `svn` 时由客户端按需引导/临时安装。推进顺序：**性能优化 → Markdown 渲染 → SVN 兼容** |
 
 ### 由以上决策推导出的技术默认
 

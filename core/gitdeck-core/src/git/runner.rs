@@ -181,6 +181,39 @@ impl GitExecutable {
         self.exec(cwd, args, None, true, &[], ok_codes)
     }
 
+    /// 写入标准输入并允许指定非零退出码，不启用 `--literal-pathspecs`（例如 `git check-ignore --stdin -z`）。
+    pub fn run_stdin_with_exit_codes<I, S>(
+        &self,
+        cwd: &Path,
+        args: I,
+        input: &[u8],
+        ok_codes: &[i32],
+    ) -> Result<GitOutput>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<OsStr>,
+    {
+        self.exec(cwd, args, Some(input), false, &[], ok_codes)
+    }
+
+    /// 以流式读取方式启动 git 子进程（stdout 管道化，供 `LogSession` 等增量消费）。
+    pub fn spawn_stdout<I, S>(&self, cwd: &Path, args: I) -> Result<std::process::Child>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<OsStr>,
+    {
+        let child = base_command(&self.path)
+            .args(STABLE_OUTPUT_CONFIG)
+            .arg("--literal-pathspecs")
+            .args(args)
+            .current_dir(cwd)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        Ok(child)
+    }
+
     fn exec<I, S>(
         &self,
         cwd: &Path,

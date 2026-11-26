@@ -542,13 +542,13 @@ public sealed class MinimapView : Grid
             var runs = new List<Run>();
             var column = 0;
             var index = 0;
+            var byteOffset = 0;
             var spanIndex = 0;
-            var sorted = spans.OrderBy(s => s.Start).ToArray();
 
             uint CurrentColor()
             {
-                while (spanIndex < sorted.Length && sorted[spanIndex].End <= index) spanIndex++;
-                if (spanIndex < sorted.Length && sorted[spanIndex].Start <= index) return colors.Token(sorted[spanIndex].Kind);
+                while (spanIndex < spans.Count && spans[spanIndex].End <= byteOffset) spanIndex++;
+                if (spanIndex < spans.Count && spans[spanIndex].Start <= byteOffset) return colors.Token(spans[spanIndex].Kind);
                 return colors.Text;
             }
 
@@ -564,25 +564,34 @@ public sealed class MinimapView : Grid
                 var c = text[index];
                 if (c == '\r')
                 {
-                    if (index + 1 < text.Length && text[index + 1] == '\n') index++;
+                    if (index + 1 < text.Length && text[index + 1] == '\n')
+                    {
+                        index++;
+                        byteOffset++;
+                    }
                     Flush();
                     index++;
+                    byteOffset++;
                     continue;
                 }
                 if (c == '\n')
                 {
                     Flush();
                     index++;
+                    byteOffset++;
                     continue;
                 }
                 if (c == '\t')
                 {
                     column = (column / 4 + 1) * 4;
                     index++;
+                    byteOffset++;
                     continue;
                 }
                 var isSpace = c == ' ' || c == '\u00A0';
-                var advance = char.IsHighSurrogate(c) && index + 1 < text.Length && char.IsLowSurrogate(text[index + 1]) ? 2 : 1;
+                var isSurrogate = char.IsHighSurrogate(c) && index + 1 < text.Length && char.IsLowSurrogate(text[index + 1]);
+                var advance = isSurrogate ? 2 : 1;
+                var utf8Bytes = isSurrogate ? 4 : c < 0x80 ? 1 : c < 0x800 ? 2 : 3;
                 if (includeText && !isSpace)
                 {
                     var color = CurrentColor();
@@ -599,6 +608,7 @@ public sealed class MinimapView : Grid
                 }
                 column++;
                 index += advance;
+                byteOffset += utf8Bytes;
             }
             if (runs.Count > 0 || lines.Count == 0 || text.EndsWith('\n')) Flush();
             if (lines.Count == 0) lines.Add(new Line([]));

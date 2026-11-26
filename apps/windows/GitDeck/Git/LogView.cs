@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using GitDeck.Common;
 using GitDeck.Controls;
 using GitDeck.Core;
@@ -51,7 +52,8 @@ public sealed class LogView : Grid
     private readonly BranchesPane _branchesPane = new();
     private readonly DispatcherTimer _searchDebounce = new() { Interval = TimeSpan.FromMilliseconds(300) };
 
-    private LogCommit[] _commits = [];
+    private readonly ObservableCollection<LogCommit> _commits = [];
+    private LogSession? _session;
     private bool _hasMore;
     private uint _maxCount = PageSize;
     private bool _isLoading;
@@ -375,6 +377,8 @@ public sealed class LogView : Grid
     private void Reload()
     {
         var generation = ++_loadGeneration;
+        _session?.Cancel();
+        _session = null;
         var filter = CurrentFilter;
         var filtered = IsFiltered;
         var combined = IsCombined;
@@ -384,7 +388,14 @@ public sealed class LogView : Grid
         _status.Text = L10n.Tr("log.loading");
         Task.Run(() =>
         {
-            if (!combined) return new List<(int Index, LogPage Page)> { (0, repositories[0].Log(filter)) };
+            if (!combined)
+            {
+                // 单仓库走流式 LogSession：翻页时直接增量读取，不再重算已加载的提交图。
+                var streamFilter = filter with { MaxCount = 0 };
+                var session = repositories[0].OpenLog(streamFilter);
+                var page = session.NextPage(PageSize);
+                return (Session: (LogSession?)session, Pages: new List<(int Index, LogPage Page)> { (0, page) });
+            }
             // 合并显示：分支筛选只对含有该分支的仓库生效，其他仓库跳过。
             var pages = new List<(int Index, LogPage Page)>();
             for (var i = 0; i < repositories.Count; i++)
@@ -397,26 +408,32 @@ public sealed class LogView : Grid
                 {
                 }
             }
-            return pages;
+            return (Session: (LogSession?)null, Pages: pages);
         }).ContinueWith(task => DispatcherQueue.TryEnqueue(() =>
         {
-            if (generation != _loadGeneration) return;
+            if (generation != _loadGeneration)
+            {
+                if (!task.IsFaulted) task.Result.Session?.Cancel();
+                return;
+            }
             _isLoading = false;
             if (task.Exception?.InnerException is { } error)
             {
-                _commits = [];
+                _commits.Clear();
                 _owners.Clear();
                 _list.ItemsSource = null;
                 _status.Text = L10n.Message(error);
                 return;
             }
-            var page = Merge(task.Result, sources, combined, (int)filter.MaxCount);
+            _session = task.Result.Session;
+            var page = Merge(task.Result.Pages, sources, combined, (int)filter.MaxCount);
             var selectedHash = SelectedCommits.FirstOrDefault()?.Hash;
-            _commits = page.Commits;
+            _commits.Clear();
+            foreach (var c in page.Commits) _commits.Add(c);
             _owners = page.Owners;
             _hasMore = page.HasMore;
             if (!filtered) CollectAuthors();
-            _list.ItemsSource = _commits;
+            if (!ReferenceEquals(_list.ItemsSource, _commits)) _list.ItemsSource = _commits;
             // 保持原有选中；首次加载时选中 HEAD 所在提交（与 IDEA 一致）。
             var target = _pendingReveal ?? selectedHash ?? (_hasLoaded ? null : _model.Status.Branch.Oid);
             _pendingReveal = null;
@@ -431,7 +448,7 @@ public sealed class LogView : Grid
             {
                 _details.Show(null);
             }
-            _status.Text = page.HasMore ? L10n.Tr("log.count.more", page.Commits.Length) : L10n.Tr("log.count", page.Commits.Length);
+            _status.Text = page.HasMore ? L10n.Tr("log.count.more", _commits.Count) : L10n.Tr("log.count", _commits.Count);
         }), TaskScheduler.Default);
     }
 
@@ -467,7 +484,29 @@ public sealed class LogView : Grid
 
     private void LoadMoreIfNeeded(int index)
     {
-        if (!_hasMore || _isLoading || index < _commits.Length - 50) return;
+        if (!_hasMore || _isLoading || index < _commits.Count - 50) return;
+        if (_session is { } session && !IsCombined)
+        {
+            var generation = _loadGeneration;
+            var owner = _model;
+            _isLoading = true;
+            Task.Run(() => session.NextPage(PageSize)).ContinueWith(task => DispatcherQueue.TryEnqueue(() =>
+            {
+                if (generation != _loadGeneration) return;
+                _isLoading = false;
+                if (task.IsFaulted) return;
+                var page = task.Result;
+                foreach (var c in page.Commits)
+                {
+                    _owners[c] = owner;
+                    _commits.Add(c);
+                }
+                _hasMore = page.HasMore;
+                if (!IsFiltered) CollectAuthors();
+                _status.Text = _hasMore ? L10n.Tr("log.count.more", _commits.Count) : L10n.Tr("log.count", _commits.Count);
+            }), TaskScheduler.Default);
+            return;
+        }
         _maxCount += PageSize;
         Reload();
     }

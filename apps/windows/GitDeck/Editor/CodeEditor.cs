@@ -900,7 +900,8 @@ public sealed partial class CodeEditor : Grid
         _ = Task.Run(async () =>
         {
             if (delay > TimeSpan.Zero) await Task.Delay(delay, cancel.Token);
-            var spans = CoreApi.Highlight(language, text);
+            // 直接请求 UTF-8 字节偏移，省去 C# 端构造全量 UTF-16 → UTF-8 映射表。
+            var spans = CoreApi.HighlightWithEncoding(language, text, SpanEncoding.Utf8Bytes);
             DispatcherQueue.TryEnqueue(() =>
             {
                 if (cancel.IsCancellationRequested || _revision != expected) return;
@@ -911,25 +912,19 @@ public sealed partial class CodeEditor : Grid
         }, cancel.Token);
     }
 
-    /// 把 UTF-16 区间换算为字节位置后写入 Scintilla 的样式（未覆盖的部分为默认样式）。
+    /// 直接按 UTF-8 字节偏移写入 Scintilla 的样式（未覆盖的部分为默认样式）。
     private void ApplyStyles(IReadOnlyList<HighlightSpan> spans)
     {
         if (!_ready) return;
         var editor = _control.Editor;
-        var offsets = Utf8Offsets(_text);
-        var total = offsets[^1];
+        var total = (int)editor.Length;
         editor.StartStyling(0, 0);
         var position = 0;
-        foreach (var span in spans.OrderBy(s => s.Start))
+        foreach (var span in spans)
         {
-            if (span.End > _text.Length || span.Start < 0) continue;
-            // 样式边界不能落在 CRLF 中间（tree-sitter 的行注释会包含 CR），否则 Scintilla 排版会陷入死循环。
-            var startIndex = SplitsCrLf(span.Start) ? (int)span.Start - 1 : (int)span.Start;
-            var endIndex = SplitsCrLf(span.End) ? (int)span.End - 1 : (int)span.End;
-            var start = offsets[startIndex];
-            var end = offsets[endIndex];
-            if (end <= start) continue;
-            if (start < position) continue;
+            var start = (int)span.Start;
+            var end = (int)span.End;
+            if (end > total || start < position || end <= start) continue;
             if (start > position) editor.SetStyling(start - position, 0);
             editor.SetStyling(end - start, TokenStyle(span.Kind));
             position = end;

@@ -39,6 +39,16 @@ pub fn parse_log(output: &[u8]) -> Result<Vec<RawCommit>> {
         .collect()
 }
 
+/// 解析单条由 `\x1e` 分隔的 `git log` 记录（供流式 [`crate::LogSession`] 逐条消费）。
+pub fn parse_log_record(record: &[u8]) -> Result<Option<RawCommit>> {
+    let text = String::from_utf8_lossy(record);
+    let trimmed = text.trim_end_matches(RECORD_SEP).trim_start_matches('\n');
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    parse_commit(trimmed).map(Some)
+}
+
 fn parse_commit(record: &str) -> Result<RawCommit> {
     let f: Vec<&str> = record.splitn(9, FIELD_SEP).collect();
     if f.len() != 9 {

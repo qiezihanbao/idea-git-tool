@@ -47,16 +47,123 @@ public sealed class EditorArea : Grid
         public UIElement View => Diff;
     }
 
+    /// Markdown 文档的视图模式（对齐 IDEA 右上角三态切换）。
+    public enum MarkdownViewMode
+    {
+        Editor,
+        Split,
+        Preview,
+    }
+
     /// 打开的文件。
     public sealed class Document : ITab
     {
-        public Document(string path, ProjectModel owner, string? relativePath, string text, bool hasBom)
+        private readonly UIElement _view;
+        private readonly ColumnDefinition? _editorCol;
+        private readonly ColumnDefinition? _sepCol;
+        private readonly ColumnDefinition? _previewCol;
+        private readonly Border? _splitSeparator;
+        private readonly Button? _btnEditor;
+        private readonly Button? _btnSplit;
+        private readonly Button? _btnPreview;
+        private MarkdownViewMode _mode = MarkdownViewMode.Split;
+
+        public Document(string path, ProjectModel owner, string? relativePath, string text, bool hasBom, Action<string>? openFile = null)
         {
             Path = path;
             Owner = owner;
             RelativePath = relativePath;
             HasBom = hasBom;
-            Editor = new CodeEditor(text, CoreApi.LanguageForPath(System.IO.Path.GetFileName(path)));
+            var language = CoreApi.LanguageForPath(System.IO.Path.GetFileName(path));
+            Editor = new CodeEditor(text, language);
+            if (language == "markdown")
+            {
+                Preview = new MarkdownPreviewView();
+                if (openFile is not null) Preview.OpenFile += openFile;
+                Preview.Update(text, System.IO.Path.GetDirectoryName(path), TimeSpan.Zero);
+
+                var host = new Grid();
+                host.RowDefinitions.Add(new RowDefinition { Height = new GridLength(28) });
+                host.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1) });
+                host.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+                var bar = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Spacing = 4,
+                    Padding = new Thickness(8, 0, 8, 0),
+                };
+                _btnEditor = MakeModeButton("editor.markdown.editor", MarkdownViewMode.Editor);
+                _btnSplit = MakeModeButton("editor.markdown.split", MarkdownViewMode.Split);
+                _btnPreview = MakeModeButton("editor.markdown.preview", MarkdownViewMode.Preview);
+                bar.Children.Add(_btnEditor);
+                bar.Children.Add(_btnSplit);
+                bar.Children.Add(_btnPreview);
+
+                var barSep = Themed.Background(new Border(), "SeparatorBrush");
+                var body = new Grid();
+                _editorCol = new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) };
+                _sepCol = new ColumnDefinition { Width = new GridLength(1) };
+                _previewCol = new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) };
+                body.ColumnDefinitions.Add(_editorCol);
+                body.ColumnDefinitions.Add(_sepCol);
+                body.ColumnDefinitions.Add(_previewCol);
+                _splitSeparator = Themed.Background(new Border(), "SeparatorBrush");
+                SetColumn(Editor, 0);
+                SetColumn(_splitSeparator, 1);
+                SetColumn(Preview, 2);
+                body.Children.Add(Editor);
+                body.Children.Add(_splitSeparator);
+                body.Children.Add(Preview);
+
+                SetRow(bar, 0);
+                SetRow(barSep, 1);
+                SetRow(body, 2);
+                host.Children.Add(bar);
+                host.Children.Add(barSep);
+                host.Children.Add(body);
+                _view = host;
+                SetMarkdownMode(MarkdownViewMode.Split);
+            }
+            else
+            {
+                _view = Editor;
+            }
+        }
+
+        private Button MakeModeButton(string key, MarkdownViewMode mode)
+        {
+            var btn = new Button
+            {
+                Content = L10n.Tr(key),
+                FontSize = 11,
+                Padding = new Thickness(8, 2, 8, 2),
+                MinHeight = 22,
+                MinWidth = 0,
+            };
+            btn.Click += (_, _) => SetMarkdownMode(mode);
+            return btn;
+        }
+
+        public void SetMarkdownMode(MarkdownViewMode mode)
+        {
+            if (Preview is null || _editorCol is null || _sepCol is null || _previewCol is null || _splitSeparator is null) return;
+            _mode = mode;
+            Editor.Visibility = mode == MarkdownViewMode.Preview ? Visibility.Collapsed : Visibility.Visible;
+            Preview.Visibility = mode == MarkdownViewMode.Editor ? Visibility.Collapsed : Visibility.Visible;
+            _splitSeparator.Visibility = mode == MarkdownViewMode.Split ? Visibility.Visible : Visibility.Collapsed;
+            _editorCol.Width = mode == MarkdownViewMode.Preview ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+            _sepCol.Width = mode == MarkdownViewMode.Split ? new GridLength(1) : new GridLength(0);
+            _previewCol.Width = mode == MarkdownViewMode.Editor ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+            if (_btnEditor is not null) _btnEditor.Opacity = mode == MarkdownViewMode.Editor ? 1.0 : 0.65;
+            if (_btnSplit is not null) _btnSplit.Opacity = mode == MarkdownViewMode.Split ? 1.0 : 0.65;
+            if (_btnPreview is not null) _btnPreview.Opacity = mode == MarkdownViewMode.Preview ? 1.0 : 0.65;
+            if (mode != MarkdownViewMode.Editor)
+            {
+                Preview.Update(Editor.Text, System.IO.Path.GetDirectoryName(Path), TimeSpan.Zero);
+            }
         }
 
         public string Path { get; }
@@ -68,6 +175,11 @@ public sealed class EditorArea : Grid
         public string? RelativePath { get; set; }
 
         public CodeEditor Editor { get; }
+
+        /// Markdown 文档附带的原生预览视图；非 Markdown 文档为 null。
+        public MarkdownPreviewView? Preview { get; }
+
+        public MarkdownViewMode MarkdownMode => _mode;
 
         /// 原文件带 UTF-8 BOM 时保存时保留。
         public bool HasBom { get; }
@@ -93,7 +205,7 @@ public sealed class EditorArea : Grid
 
         public bool IsDiff => false;
 
-        public UIElement View => Editor;
+        public UIElement View => _view;
     }
 
     private readonly ProjectModel _model;
@@ -234,7 +346,7 @@ public sealed class EditorArea : Grid
             return;
         }
         var (owner, relativePath) = Locate(path);
-        var document = new Document(path, owner, relativePath, text, hasBom);
+        var document = new Document(path, owner, relativePath, text, hasBom, Open);
         document.Editor.TextChanged += () =>
         {
             if (!document.IsModified && !document.IsReloading)
@@ -244,6 +356,10 @@ public sealed class EditorArea : Grid
             }
             UpdateLineStatus(document, TimeSpan.FromMilliseconds(250));
             UpdateAnnotationMap(document);
+            if (document.Preview is { } preview && document.MarkdownMode != MarkdownViewMode.Editor)
+            {
+                preview.Update(document.Editor.Text, System.IO.Path.GetDirectoryName(document.Path), TimeSpan.FromMilliseconds(150));
+            }
         };
         document.Editor.AnnotationClicked += hash => ShowCommit?.Invoke(hash);
         document.Editor.ReviewMarkerClicked += index => ShowFinding?.Invoke(index);
@@ -252,6 +368,10 @@ public sealed class EditorArea : Grid
         document.Editor.CaretChanged += (line, column) =>
         {
             if (document == _active) CaretInfoChanged?.Invoke($"{line}:{column}    {document.Editor.LineEnding}    UTF-8");
+            if (document.Preview is { } preview && document.MarkdownMode == MarkdownViewMode.Split)
+            {
+                preview.ScrollToLine(Math.Max(0, line - 1));
+            }
         };
         _tabs.Add(document);
         Activate(document);

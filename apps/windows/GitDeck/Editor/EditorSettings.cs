@@ -116,6 +116,8 @@ public static class SyntaxTheme
         TokenKind.Namespace => dark ? 0xBCBEC4u : 0x000000u,
         TokenKind.Label => dark ? 0xB3AE60u : 0x9E880Du,
         TokenKind.Heading => dark ? 0xCF8E6Du : 0x0033B3u,
+        TokenKind.Emphasis => dark ? 0xC77DBBu : 0x871094u,
+        TokenKind.Strong => dark ? 0xCF8E6Du : 0x0033B3u,
         _ => dark ? 0xBCBEC4u : 0x080808u,
     });
 

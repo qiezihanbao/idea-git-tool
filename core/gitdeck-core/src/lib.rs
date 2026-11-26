@@ -16,9 +16,10 @@ mod console;
 mod diff;
 mod error;
 pub mod git;
-mod graph;
+pub mod graph;
 mod highlight;
 mod history;
+mod markdown;
 mod patch;
 mod remote;
 mod repo;
@@ -56,15 +57,21 @@ pub use git::status::{
     BranchStatus, ChangeKind, ConflictKind, FileChange, RepoStatus, RepositoryState,
 };
 pub use graph::{EdgePart, GraphEdge, GraphRow};
-pub use highlight::{HighlightSpan, TokenKind, highlight, language_for_path};
-pub use history::{CommitDetails, LogCommit, LogFilter, LogOrder, LogPage};
+pub use highlight::{
+    HighlightSession, HighlightSpan, SpanEncoding, TokenKind, highlight, highlight_with_encoding,
+    language_for_path,
+};
+pub use history::{CommitDetails, LogCommit, LogFilter, LogOrder, LogPage, LogSession};
+pub use markdown::{
+    MdAlign, MdBlock, MdCell, MdDocument, MdInline, MdListItem, MdOptions, render_markdown,
+};
 pub use patch::{PatchFile, PatchOutcome};
 pub use remote::{
     OutgoingCommit, PushOptions, PushResult, PushTarget, Remote, UpdateMethod, UpdateResult,
 };
 pub use repo::{
-    GitInfo, Repository, clone_directory_name, clone_repository, git_candidates, git_info,
-    git_info_at,
+    GitInfo, RefreshScope, RepoSnapshot, Repository, clone_directory_name, clone_repository,
+    git_candidates, git_info, git_info_at,
 };
 pub use rewrite::{RebaseAction, RebaseCommit, RebaseStep, ResetMode};
 pub use shelf::{ShelfEntry, ShelfFileVersions};
