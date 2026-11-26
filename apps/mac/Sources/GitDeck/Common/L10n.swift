@@ -83,6 +83,22 @@ extension CoreError {
             tr("ai.error.cliFailed", message)
         case .AiCancelled:
             tr("ai.error.cancelled")
+        case let .Unsupported(operation):
+            tr("error.unsupported", operation)
+        case .SvnNotFound:
+            tr("error.svnNotFound")
+        case let .SvnTooOld(found, required):
+            tr("error.svnTooOld", found, required)
+        case let .SvnWorkingCopyLocked(detail):
+            tr("error.svnLocked", detail)
+        case let .SvnOutOfDate(detail):
+            tr("error.svnOutOfDate", detail)
+        case let .SvnConflict(detail):
+            tr("error.svnConflict", detail)
+        case let .SvnAuthRequired(detail):
+            tr("error.svnAuthRequired", detail)
+        case let .SvnCertificate(detail):
+            tr("error.svnCertificate", detail)
         }
     }
 }

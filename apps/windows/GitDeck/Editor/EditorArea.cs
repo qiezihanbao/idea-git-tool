@@ -80,7 +80,6 @@ public sealed class EditorArea : Grid
             {
                 Preview = new MarkdownPreviewView();
                 if (openFile is not null) Preview.OpenFile += openFile;
-                Preview.Update(text, System.IO.Path.GetDirectoryName(path), TimeSpan.Zero);
 
                 var host = new Grid();
                 host.RowDefinitions.Add(new RowDefinition { Height = new GridLength(28) });

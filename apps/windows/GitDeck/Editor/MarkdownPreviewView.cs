@@ -1,5 +1,6 @@
 using GitDeck.Common;
 using GitDeck.Core;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -16,10 +17,13 @@ namespace GitDeck.Editor;
 /// 由 Rust 核心 `CoreApi.RenderMarkdown` 解析为结构化 IR，复用 `SyntaxTheme` 与编辑器字体渲染。
 public sealed class MarkdownPreviewView : Grid
 {
+    private readonly Microsoft.UI.Dispatching.DispatcherQueue _dispatcher =
+        Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+
     private readonly ScrollViewer _scroll = new()
     {
         VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-        HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
     };
 
     private readonly StackPanel _body = new()
@@ -27,12 +31,13 @@ public sealed class MarkdownPreviewView : Grid
         Spacing = 10,
         Padding = new Thickness(24, 18, 24, 32),
         MaxWidth = 920,
-        HorizontalAlignment = HorizontalAlignment.Left,
+        HorizontalAlignment = HorizontalAlignment.Stretch,
     };
 
     private readonly List<(uint SourceLine, FrameworkElement Element)> _blockAnchors = [];
     private readonly Dictionary<string, FrameworkElement> _headingAnchors = new(StringComparer.OrdinalIgnoreCase);
 
+    private string? _lastMarkdown;
     private string? _baseDir;
     private MdDocument? _lastDocument;
     private CancellationTokenSource? _renderCancel;
@@ -43,7 +48,13 @@ public sealed class MarkdownPreviewView : Grid
         _scroll.Content = _body;
         Children.Add(_scroll);
         ActualThemeChanged += (_, _) => Rebuild();
-        EditorSettings.Changed += Rebuild;
+        Loaded += (_, _) =>
+        {
+            EditorSettings.Changed -= Rebuild;
+            EditorSettings.Changed += Rebuild;
+            if (_lastDocument is not null) Rebuild();
+            else if (_lastMarkdown is not null) Update(_lastMarkdown, _baseDir, TimeSpan.Zero);
+        };
         Unloaded += (_, _) =>
         {
             _renderCancel?.Cancel();
@@ -57,21 +68,42 @@ public sealed class MarkdownPreviewView : Grid
     /// 异步解析并渲染 Markdown（带去抖，避免输入时频繁重建视觉树）。
     public void Update(string markdown, string? baseDir, TimeSpan delay)
     {
+        _lastMarkdown = markdown;
         _baseDir = baseDir;
         _renderCancel?.Cancel();
         var cancel = _renderCancel = new CancellationTokenSource();
         var options = new MdOptions(HighlightCode: true, SpanEncoding: SpanEncoding.Utf16, MaxBlocks: 0);
         _ = Task.Run(async () =>
         {
-            if (delay > TimeSpan.Zero) await Task.Delay(delay, cancel.Token);
-            var doc = CoreApi.RenderMarkdown(markdown, options);
-            DispatcherQueue.TryEnqueue(() =>
+            try
             {
-                if (cancel.IsCancellationRequested) return;
-                _lastDocument = doc;
-                Rebuild();
-            });
-        }, cancel.Token);
+                if (delay > TimeSpan.Zero) await Task.Delay(delay, cancel.Token);
+                var doc = CoreApi.RenderMarkdown(markdown, options);
+                _dispatcher.TryEnqueue(() =>
+                {
+                    if (cancel.IsCancellationRequested) return;
+                    _lastDocument = doc;
+                    Rebuild();
+                });
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception ex)
+            {
+                _dispatcher.TryEnqueue(() =>
+                {
+                    if (cancel.IsCancellationRequested) return;
+                    _body.Children.Clear();
+                    _body.Children.Add(new TextBlock
+                    {
+                        Text = ex.Message,
+                        TextWrapping = TextWrapping.Wrap,
+                        Foreground = new SolidColorBrush(SyntaxTheme.Rgb(0xCC4444u)),
+                    });
+                });
+            }
+        });
     }
 
     /// 滚动到最接近指定源码行号（0-based）的块（用于 Split 分屏同步）。
