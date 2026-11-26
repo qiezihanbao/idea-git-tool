@@ -658,6 +658,8 @@ public sealed class ProjectWindow : Window
 
     public void StashChanges() => _ = _operations.StashChanges();
 
+    public void ManageLfs() => _ = LfsDialog.ShowAsync(_root.XamlRoot, Model);
+
     public bool IsAiReviewRunning => _aiReview.IsRunning;
 
     /// AI 评审本地改动：Commit 工具窗口中勾选了文件时只评审勾选的文件。

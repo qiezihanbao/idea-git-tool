@@ -19,6 +19,7 @@ pub mod git;
 pub mod graph;
 mod highlight;
 mod history;
+mod lfs;
 mod markdown;
 mod patch;
 mod remote;
@@ -63,6 +64,7 @@ pub use highlight::{
     language_for_path,
 };
 pub use history::{CommitDetails, LogCommit, LogFilter, LogOrder, LogPage, LogSession};
+pub use lfs::{LfsFile, LfsLock, LfsStatus, is_lfs_pointer};
 pub use markdown::{
     MdAlign, MdBlock, MdCell, MdDocument, MdInline, MdListItem, MdOptions, render_markdown,
 };

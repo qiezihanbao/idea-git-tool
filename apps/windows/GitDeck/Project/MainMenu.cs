@@ -148,6 +148,7 @@ public static class MainMenu
         if (caps.PushPull) menu.Items.Add(Item(L10n.Tr("remotes.menu"), window.ManageRemotes));
         if (caps.Submodules) menu.Items.Add(Item(L10n.Tr("submodules.menu"), window.ManageSubmodules));
         if (caps.Worktrees) menu.Items.Add(Item(L10n.Tr("worktree.menu.new"), window.NewWorktree));
+        if (!isSvn) menu.Items.Add(Item(L10n.Tr("lfs.menu"), window.ManageLfs));
         menu.Items.Add(Item(L10n.Tr("console.menu"), window.ShowGitConsole));
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(Item(L10n.Tr("commit.action.rollback"), window.RollbackChanges, "Ctrl+Alt+Z"));

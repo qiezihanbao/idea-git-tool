@@ -169,11 +169,15 @@ pub enum ConflictSide {
 
 #[uniffi::export]
 impl Repository {
-    /// 读取冲突文件在索引中的三个阶段：1 = 共同祖先，2 = 我们，3 = 他们。
+    /// 读取冲突文件在索引中的三个阶段：1 = 共同祖先，2 = 我们，3 = 他们（SVN 对应 `.rOLD` / `.mine` / `.rNEW`）。
     pub fn conflict_versions(
         &self,
         path: String,
     ) -> std::result::Result<ConflictVersions, CoreError> {
+        if let Some(svn) = &self.svn {
+            let (base, ours, theirs) = svn.conflict_versions(&path)?;
+            return Ok(ConflictVersions { base, ours, theirs });
+        }
         Ok(ConflictVersions {
             base: self.stage_content(1, &path)?,
             ours: self.stage_content(2, &path)?,
@@ -184,6 +188,12 @@ impl Repository {
     /// 合并时 “我们” 是当前分支、“他们” 是被合并的分支；变基时相反：
     /// “我们” 是目标分支（onto），“他们” 是正在重放的本地提交。
     pub fn conflict_labels(&self) -> ConflictLabels {
+        if self.svn.is_some() {
+            return ConflictLabels {
+                ours: "Working Copy (.mine)".to_owned(),
+                theirs: "Repository (incoming)".to_owned(),
+            };
+        }
         let head = self.current_branch().unwrap_or_else(|| "HEAD".to_owned());
         match self.state() {
             RepositoryState::Rebasing => {
@@ -226,6 +236,19 @@ impl Repository {
         path: String,
         content: Option<String>,
     ) -> std::result::Result<(), CoreError> {
+        if let Some(svn) = &self.svn {
+            match content {
+                Some(text) => {
+                    std::fs::write(self.root.join(&path), text)?;
+                    svn.resolve(&path, "working")?;
+                }
+                None => {
+                    let _ = svn.delete_force(&path);
+                    svn.resolve(&path, "working")?;
+                }
+            }
+            return Ok(());
+        }
         match content {
             Some(text) => {
                 std::fs::write(self.root.join(&path), text)?;
@@ -247,6 +270,13 @@ impl Repository {
         path: String,
         side: ConflictSide,
     ) -> std::result::Result<(), CoreError> {
+        if let Some(svn) = &self.svn {
+            let accept = match side {
+                ConflictSide::Ours => "mine-full",
+                ConflictSide::Theirs => "theirs-full",
+            };
+            return svn.resolve(&path, accept);
+        }
         let stage = match side {
             ConflictSide::Ours => 2,
             ConflictSide::Theirs => 3,

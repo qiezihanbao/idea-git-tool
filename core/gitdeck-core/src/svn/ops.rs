@@ -394,6 +394,54 @@ impl SvnBackend {
         Ok(())
     }
 
+    /// 读取 SVN 文本冲突的三方版本：`.rOLD`（base）、`.mine`（ours）、`.rNEW`（theirs）。
+    pub fn conflict_versions(
+        &self,
+        path: &str,
+    ) -> Result<(Option<String>, Option<String>, Option<String>)> {
+        let target = self.root.join(path);
+        let Some(parent) = target.parent() else {
+            return Ok((None, None, None));
+        };
+        let Some(file_name) = target.file_name().and_then(|n| n.to_str()) else {
+            return Ok((None, None, None));
+        };
+        let mine_path = parent.join(format!("{file_name}.mine"));
+        let ours = std::fs::read_to_string(&mine_path).ok();
+
+        let prefix = format!("{file_name}.r");
+        let mut rev_files: Vec<(u64, PathBuf)> = Vec::new();
+        if let Ok(entries) = std::fs::read_dir(parent) {
+            for entry in entries.flatten() {
+                if let Some(name) = entry.file_name().to_str()
+                    && let Some(rest) = name.strip_prefix(&prefix)
+                    && let Ok(rev) = rest.parse::<u64>()
+                {
+                    rev_files.push((rev, entry.path()));
+                }
+            }
+        }
+        rev_files.sort_by_key(|(rev, _)| *rev);
+        let base = rev_files
+            .first()
+            .and_then(|(_, p)| std::fs::read_to_string(p).ok())
+            .or_else(|| self.file_at_revision("BASE", path).ok());
+        let theirs = (rev_files.len() >= 2)
+            .then(|| {
+                rev_files
+                    .last()
+                    .and_then(|(_, p)| std::fs::read_to_string(p).ok())
+            })
+            .flatten();
+        Ok((base, ours, theirs))
+    }
+
+    pub fn delete_force(&self, path: &str) -> Result<()> {
+        self.svn
+            .run(&self.root, ["delete", "--force", "--", path])?;
+        Ok(())
+    }
+
     pub fn lock(&self, paths: &[String], message: Option<&str>, steal: bool) -> Result<()> {
         let mut args: Vec<String> = vec!["lock".into()];
         if let Some(m) = message.filter(|m| !m.trim().is_empty()) {

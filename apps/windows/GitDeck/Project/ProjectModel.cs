@@ -95,8 +95,11 @@ public sealed class ProjectModel
         Changed?.Invoke();
     }
 
+    /// 全量刷新状态与引用（无参重载，便于作为 Action 委托传递）。
+    public void Refresh() => Refresh(RefreshScope.All);
+
     /// 按范围并发刷新状态与引用。刷新进行中再次调用时，会合并范围并在结束后补刷一次。
-    public void Refresh(RefreshScope scope = RefreshScope.All)
+    public void Refresh(RefreshScope scope)
     {
         if (IsRefreshing)
         {
